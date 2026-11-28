@@ -16,6 +16,7 @@ function itemPayload(id: number, hash: string) {
         previewContent: "",
         textContent: "",
         label: 0,
+        note: "favorite note",
         appSource: "",
         appIconPath: "",
         richHtml: "",
@@ -33,6 +34,7 @@ describe("clipboard search pagination", () => {
         const result = await fetchSearchPage("needle", "__all", 0, 0, 2, () => true, search);
         expect(result?.items.map(item => item.getHash())).toEqual(["first", "second"]);
         expect(result?.items[0].getTags()).toEqual([{ id: 1, name: "Work" }]);
+        expect(result?.items[0].getNote()).toBe("favorite note");
         expect(result).toMatchObject({ consumed: 120, hasMore: true, nextId: 2, nextTime: 20, resourceEpoch: 7 });
         expect(search).toHaveBeenCalledExactlyOnceWith({ keywords: "needle", lastId: 0, lastTime: 0, limit: 2, label: "__all" });
     });

@@ -147,6 +147,7 @@ mod tests {
             time: 0,
             search_index: 0,
             label: 0,
+            note: String::new(),
             tags: Vec::new(),
         }
     }

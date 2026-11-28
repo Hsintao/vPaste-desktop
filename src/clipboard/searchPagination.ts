@@ -16,6 +16,7 @@ export type SearchItemPayload = {
     richHtml: string;
     tags?: ItemTag[];
     sourceMetadata?: SourceMetadata;
+    note?: string;
 };
 
 type SearchPagePayload = {
@@ -65,6 +66,7 @@ export function itemFromPayload(item: SearchItemPayload): Item {
         undefined,
         false,
         item.sourceMetadata,
+        item.note ?? "",
     );
 }
 

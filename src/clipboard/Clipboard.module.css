@@ -1351,7 +1351,9 @@ body {
 }
 
 .card-title-block {
+  flex: 1 1 auto;
   min-width: 0;
+  margin-right: 6px;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -1361,6 +1363,7 @@ body {
 
 .card-title-row {
   min-width: 0;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1369,6 +1372,7 @@ body {
 }
 
 .card-title {
+  min-width: 0;
   font-size: 13px;
   line-height: 17px;
   font-weight: 760;
@@ -2145,3 +2149,8 @@ body {
   transform: none;
   cursor: grabbing;
 }
+
+
+.note-dialog-paper.note-dialog-paper { width: 340px; }
+.note-dialog-field-wrap { margin-top: var(--ui-space-2); }
+.note-dialog-actions-spacer { flex: 1 1 auto; }

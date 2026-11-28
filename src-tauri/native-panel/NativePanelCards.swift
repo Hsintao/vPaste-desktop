@@ -245,6 +245,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     }
   }
   var queueCheckVisible: Bool { !queueCheck.isHidden }
+  var headerTitleText: String { title.stringValue }
   var queueKeyboardFocused = false {
     didSet {
       if oldValue != queueKeyboardFocused { selectionOutline.isHidden = !showsSelectionOutline }
@@ -400,17 +401,19 @@ final class PanelCardView: NSView, NSDraggingSource {
     let available =
       bounds.width - 24 * scale - (hasIcon ? 48 * scale : 0)
       - (card?.favorite == true ? 20 * scale : 0)
+    let formatWidth: CGFloat = formatTag.isHidden ? 0 : min(
+      56 * scale,
+      (formatTag.stringValue as NSString).size(withAttributes: [.font: formatTag.font!]).width
+        + 14 * scale)
+    let titleBudget = max(20 * scale, available - (formatWidth > 0 ? formatWidth + 5 * scale : 0))
     let titleWidth = min(
-      max(20 * scale, available),
+      titleBudget,
       (title.stringValue as NSString).size(withAttributes: [.font: title.font!]).width + 6 * scale)
     title.frame = NSRect(x: 12 * scale, y: 7 * scale, width: titleWidth, height: 18 * scale)
     age.frame = NSRect(x: 12 * scale, y: 25 * scale, width: max(1, available), height: 16 * scale)
     formatTag.frame = NSRect(
       x: title.frame.maxX + 5 * scale, y: 8 * scale,
-      width: min(
-        56 * scale,
-        (formatTag.stringValue as NSString).size(withAttributes: [.font: formatTag.font!]).width
-          + 14 * scale, max(0, available - titleWidth - 5 * scale)), height: 16 * scale)
+      width: min(formatWidth, max(0, available - titleWidth - 5 * scale)), height: 16 * scale)
     iconCrop.frame = NSRect(
       x: bounds.width - 56 * scale, y: 0, width: 56 * scale, height: 48 * scale)
     icon.frame = NSRect(x: -5 * scale, y: -12 * scale, width: 72 * scale, height: 72 * scale)
@@ -600,10 +603,12 @@ final class PanelCardView: NSView, NSDraggingSource {
     let names = [
       "Text": "文本", "TextFile": "文本", "Image": "图片", "File": "文件", "Link": "链接", "Color": "颜色",
     ]
-    title.stringValue =
+    let typeName =
       (chinese
         ? names[visualType] ?? visualType
         : (visualType == "TextFile" ? "Text" : visualType))
+    let displayNote = card.favorite ? card.note.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    title.stringValue = displayNote.isEmpty ? typeName : displayNote
     formatTag.stringValue = !card.rich.isEmpty ? "Rich" : card.isGif ? "GIF" : ""
     formatTag.isHidden = formatTag.stringValue.isEmpty
     favoriteMark.isHidden = !card.favorite
@@ -672,7 +677,13 @@ final class PanelCardView: NSView, NSDraggingSource {
       content.addSubview(badge)
       tagBadges.append(badge)
     }
-    toolTip = card.source.isEmpty ? nil : card.source
+    if !displayNote.isEmpty {
+      toolTip = card.source.isEmpty
+        ? "\(displayNote) (\(typeName))"
+        : "\(displayNote) (\(typeName)) · \(card.source)"
+    } else {
+      toolTip = card.source.isEmpty ? nil : card.source
+    }
     setAccessibilityLabel("\(title.stringValue), \(card.source), \(String(card.text.prefix(180)))")
     let hash = card.hash
     icon.image =

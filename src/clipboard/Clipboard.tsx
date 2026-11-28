@@ -153,6 +153,7 @@ const TAG_CREATE_CHOICE_HEIGHT = 142;
 const TutorialOverlay = React.lazy(() => import("./TutorialOverlay"));
 const ClipboardContextMenus = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.ClipboardContextMenus })));
 const DeleteConfirmDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.DeleteConfirmDialog })));
+const FavoriteNoteDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.FavoriteNoteDialog })));
 const UpdateConfirmDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.UpdateConfirmDialog })));
 const TabContextMenu = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.TabContextMenu })));
 const TagCreateChoicePopover = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.TagCreateChoicePopover })));
@@ -217,6 +218,8 @@ export default function Clipboard() {
     const [tagCreateChoice, setTagCreateChoice] = useState<TagCreateChoiceState>(null);
     const [deleteConfirmTab, setDeleteConfirmTab] = useState<CustomTab | null>(null);
     const [deleteConfirmRecordTag, setDeleteConfirmRecordTag] = useState<ItemTag | null>(null);
+    const [noteEditorItem, setNoteEditorItem] = useState<Item | null>(null);
+    const [noteEditorSaving, setNoteEditorSaving] = useState(false);
     const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
     const updateDialogOpenedRef = useRef(false);
     updateDialogOpenedRef.current ||= updateConfirmOpen;
@@ -1270,6 +1273,7 @@ export default function Clipboard() {
                 navigationRunningRef.current = false;
                 navigationTargetRef.current = null;
                 setContextMenu(null);
+                setNoteEditorItem(null);
                 setFilterMotionRequest(null);
                 hoverPreviewRef.current?.cancel();
                 // Keep only the already bounded viewport; a fresh show still
@@ -1292,6 +1296,7 @@ export default function Clipboard() {
                 pageListRef.current = [];
                 setPage(new ClipboardPage([], 0));
                 setContextMenu(null);
+                setNoteEditorItem(null);
                 setFilterMotionRequest(null);
                 hoverPreviewRef.current?.cancel();
                 setAnimationState("hidden");
@@ -1774,7 +1779,7 @@ export default function Clipboard() {
 
     const pointerSelectionAllowed = () => !tutorialActiveRef.current && !queueSelectionMode && !isSearchComposing && !isSearching
         && !historyRefreshingRef.current && !showGateRef.current!.pending
-        && !contextMenu && !tabContextMenu && !tagCreateChoice && !deleteConfirmTab && !deleteConfirmRecordTag
+        && !contextMenu && !tabContextMenu && !tagCreateChoice && !deleteConfirmTab && !deleteConfirmRecordTag && !noteEditorItem
         && !updateConfirmOpen && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]');
     hoverAllowedRef.current = () => Boolean(clipboardBehaviorConfigRef.current?.hover_preview_enabled)
         && pointerSelectionAllowed();
@@ -1891,6 +1896,35 @@ export default function Clipboard() {
         catch (reason) { showToast(t("editor.failed", { error: String(reason) }), "error"); }
     }
 
+    const openFavoriteNoteEditor = (item: Item) => {
+        if (!item.isFavorite()) return;
+        setContextMenu(null);
+        setNoteEditorItem(item);
+    };
+
+    const saveFavoriteNote = async (item: Item, note: string) => {
+        if (noteEditorSaving) return;
+        setNoteEditorSaving(true);
+        try {
+            const saved = await invoke<string>("set_item_note", { hash: item.getHash(), note });
+            setNoteEditorItem(null);
+            setPage(page => {
+                const nextList = page.list.map(candidate =>
+                    candidate.getHash() === item.getHash() ? candidate.withNote(saved) : candidate,
+                );
+                pageListRef.current = nextList;
+                return new ClipboardPage(nextList, page.consumed, page.logicalCount, page.indices);
+            });
+            showToast(saved ? t("clipboard.noteSaved") : t("clipboard.noteCleared"));
+            await fetchHistory();
+        } catch (actionError) {
+            error(`Failed to save favorite note: ${actionError}`);
+            showToast(t("clipboard.actionFailed", { error: String(actionError) }), "error");
+        } finally {
+            setNoteEditorSaving(false);
+        }
+    };
+
     const buildContextMenuOptions = (
         item: Item,
         currentItemTags: ItemTag[] = itemTags,
@@ -1902,6 +1936,7 @@ export default function Clipboard() {
             onCopyContainingFolder: copyContainingFolderPath,
             onCreateRecordTag: openRecordTagCreateEditorForItem,
             onDelete: deleteClipboardItem,
+            onEditNote: openFavoriteNoteEditor,
             onEditText: openTextEditor,
             onViewImageText: async item => {
                 setContextMenu(null);
@@ -2525,6 +2560,15 @@ export default function Clipboard() {
                     confirmLabel={t("tabs.delete")}
                     onCancel={() => setDeleteConfirmRecordTag(null)}
                     onConfirm={() => void deleteRecordTag(deleteConfirmRecordTag)}
+                />
+            )}
+            {noteEditorItem && (
+                <FavoriteNoteDialog
+                    item={noteEditorItem}
+                    t={t}
+                    saving={noteEditorSaving}
+                    onCancel={() => setNoteEditorItem(null)}
+                    onSave={note => void saveFavoriteNote(noteEditorItem, note)}
                 />
             )}
             </React.Suspense>

@@ -163,6 +163,7 @@ pub(crate) struct StoredItem {
     pub(crate) time: u64,
     pub(crate) search_index: u8,
     pub(crate) label: u64,
+    pub(crate) note: String,
 }
 
 pub(crate) fn read_stored_item(row: &Row) -> Result<StoredItem, Error> {
@@ -182,6 +183,7 @@ pub(crate) fn read_stored_item(row: &Row) -> Result<StoredItem, Error> {
         time: row.get("time")?,
         search_index: row.get("search_index")?,
         label: row.get("label")?,
+        note: row.get("note").unwrap_or_default(),
     })
 }
 
@@ -267,6 +269,7 @@ fn materialize_item_with_rich(stored: StoredItem, tags: Vec<ItemTag>, rich_html:
         time: stored.time,
         search_index: stored.search_index,
         label: stored.label,
+        note: stored.note,
         tags,
     }
 }
@@ -848,6 +851,7 @@ fn collect_history_refs(
                     item_type,
                     time: stored.time,
                     label: stored.label,
+                    note: stored.note,
                     tags,
                     app_source: stored.app_source,
                     source_metadata: stored.source_metadata,
@@ -1306,12 +1310,18 @@ pub(crate) fn stored_item_search_content(stored: &StoredItem) -> String {
     } else {
         stored.content.clone()
     };
+    let favorite_note = if stored.label & 1 != 0 {
+        stored.note.as_str()
+    } else {
+        ""
+    };
     [
         content.as_str(),
         stored.preview_content.as_str(),
         stored.source.as_str(),
         stored.app_source.as_str(),
         image_text.as_str(),
+        favorite_note,
     ]
     .join("\n")
 }
@@ -1643,14 +1653,79 @@ fn item_matches_filter(item: &Item, filter: &SearchFilter) -> bool {
     true
 }
 
+pub const MAX_NOTE_CHARS: usize = 120;
+
+pub fn normalize_note(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn set_favorite(hash: &str, favorite: bool) -> Result<usize, Error> {
     let _cleanup = crate::auto_cleanup::pause();
     crate::auto_cleanup::request();
     let label = if favorite { 1_u64 } else { 0_u64 };
-    db().execute(
+    let conn = db();
+    let affected = conn.execute(
         "update clipboard set label = ?1 where hash = ?2",
         rusqlite::params![label, hash],
+    )?;
+    if affected > 0 {
+        let stored = conn
+            .query_row(
+                "select * from clipboard where hash = ?1",
+                [hash],
+                read_stored_item,
+            )
+            .optional()?;
+        drop(conn);
+        if let Some(stored) = stored {
+            if !stored.note.is_empty() {
+                engine::insert(
+                    &stored_item_search_content(&stored),
+                    &stored.hash,
+                    &(stored.id as u64),
+                    stored.time,
+                );
+            }
+        }
+    }
+    Ok(affected)
+}
+
+pub fn set_note(hash: &str, note: &str) -> Result<String, String> {
+    let _cleanup = crate::auto_cleanup::pause();
+    let normalized = normalize_note(note);
+    if normalized.chars().count() > MAX_NOTE_CHARS {
+        return Err(format!("备注不能超过 {MAX_NOTE_CHARS} 个字符"));
+    }
+    let conn = db();
+    let stored = conn
+        .query_row(
+            "select * from clipboard where hash = ?1",
+            [hash],
+            read_stored_item,
+        )
+        .optional()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| "粘贴项不存在".to_string())?;
+    if stored.label & 1 == 0 {
+        return Err("仅收藏的条目支持添加备注".to_string());
+    }
+    conn.execute(
+        "update clipboard set note = ?1, search_index = 0 where hash = ?2",
+        rusqlite::params![normalized, hash],
     )
+    .map_err(|err| err.to_string())?;
+    let mut updated = stored;
+    updated.note = normalized.clone();
+    updated.search_index = 0;
+    drop(conn);
+    engine::insert(
+        &stored_item_search_content(&updated),
+        &updated.hash,
+        &(updated.id as u64),
+        updated.time,
+    );
+    Ok(normalized)
 }
 
 pub fn list_tags() -> Result<Vec<ItemTag>, String> {
@@ -2882,13 +2957,27 @@ fn insert_history_item(
         );
         return match state {
             Ok(_) => {
-                if let Ok(row_id) = conn.query_row(
-                    "select id from clipboard where hash = ?1",
+                if let Ok((row_id, existing_label, existing_note)) = conn.query_row(
+                    "select id, label, note from clipboard where hash = ?1",
                     [&item.hash],
-                    |row| row.get::<_, u64>(0),
+                    |row| {
+                        Ok((
+                            row.get::<_, u64>(0)?,
+                            row.get::<_, u64>(1)?,
+                            row.get::<_, String>(2).unwrap_or_default(),
+                        ))
+                    },
                 ) {
+                    let mut indexed_item = item.clone();
+                    indexed_item.label = existing_label;
+                    indexed_item.note = existing_note;
                     engine::insert(
-                        &captured_item_search_content(item, search_content, source, app_source),
+                        &captured_item_search_content(
+                            &indexed_item,
+                            search_content,
+                            source,
+                            app_source,
+                        ),
                         &item.hash,
                         &row_id,
                         item.time,
@@ -2961,6 +3050,11 @@ fn captured_item_search_content(
     } else {
         String::new()
     };
+    let favorite_note = if item.label & 1 != 0 {
+        item.note.as_str()
+    } else {
+        ""
+    };
     [
         search_content,
         item.content.as_str(),
@@ -2968,6 +3062,7 @@ fn captured_item_search_content(
         source,
         app_source,
         image_text.as_str(),
+        favorite_note,
     ]
     .join("\n")
 }
@@ -3298,6 +3393,7 @@ fn insert_rich_text_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         tags: Vec::new(),
     };
     let hash = item.hash.clone();
@@ -3355,6 +3451,7 @@ pub(crate) fn insert_test_room_rich_text(
         time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         tags: Vec::new(),
     };
     let _ = insert_with_source_and_app(&item, &plain_text, &source, app_source, "");
@@ -3402,6 +3499,7 @@ fn insert_text_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         tags: Vec::new(),
     };
     let hash = item.hash.clone();
@@ -3493,6 +3591,7 @@ fn insert_image_with_text_and_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         tags: Vec::new(),
     };
     let hash = item.hash.clone();
@@ -3568,6 +3667,7 @@ fn insert_file_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         tags: Vec::new(),
     };
     let hash = item.hash.clone();
@@ -4652,6 +4752,42 @@ mod tests {
     }
 
     #[test]
+    fn favorite_note_is_normalized_searchable_and_restored_after_unfavorite() {
+        let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() =
+            Some(app_data.path().to_string_lossy().to_string());
+        crate::config::save(crate::config::Config {
+            storage_dir: app_data.path().to_string_lossy().to_string(),
+            ..Default::default()
+        });
+        crate::clipboard::db::init();
+        crate::paste_queue::set_active(false);
+        let hash = insert_text_from_app("ordinary body".into(), "Notes", "").unwrap();
+        assert!(set_note(&hash, "before favorite").is_err());
+        set_favorite(&hash, true).unwrap();
+        assert_eq!(
+            set_note(&hash, "  项目   备注\n第二行  ").unwrap(),
+            "项目 备注 第二行"
+        );
+        assert_eq!(try_get_by_hash(&hash).unwrap().note, "项目 备注 第二行");
+        assert!(stored_item_search_content(&db().query_row(
+            "SELECT * FROM clipboard WHERE hash=?1",
+            [&hash],
+            read_stored_item,
+        ).unwrap()).contains("项目 备注 第二行"));
+        assert_eq!(search("项目 备注", 0, 0, 10, "__all").unwrap().list[0].hash, hash);
+        set_favorite(&hash, false).unwrap();
+        assert!(search("项目 备注", 0, 0, 10, "__all").unwrap().list.is_empty());
+        assert_eq!(try_get_by_hash(&hash).unwrap().note, "项目 备注 第二行");
+        set_favorite(&hash, true).unwrap();
+        assert_eq!(search("项目 备注", 0, 0, 10, "__all").unwrap().list[0].hash, hash);
+        assert!(set_note(&hash, &"备".repeat(MAX_NOTE_CHARS + 1)).is_err());
+        assert_eq!(set_note(&hash, " \n ").unwrap(), "");
+        reset_test_storage_config();
+    }
+
+    #[test]
     fn queue_capture_is_saved_to_history_without_duplicating_a_preexisting_item() {
         let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
         let app_data = tempfile::tempdir().unwrap();
@@ -5304,6 +5440,7 @@ mod tests {
             time: 1,
             search_index: 1,
             label: 0,
+            note: String::new(),
         });
         reset_test_storage_config();
 
@@ -6063,6 +6200,7 @@ mod tests {
             time: 1,
             search_index: 1,
             label: 0,
+            note: String::new(),
             tags: Vec::new(),
         };
         let file_filter = SearchFilter {

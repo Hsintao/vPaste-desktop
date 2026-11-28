@@ -1134,6 +1134,7 @@ unsafe extern "C" fn panel_request(input: *const u8, length: usize) {
                 actions::dispatch(app.clone(), op.clone(), request.hash, request.argument).await
             }
             "favorite" => update_favorite(app.clone(), request.hash, request.favorite).await,
+            "setNote" => update_note(app.clone(), request.hash, request.argument).await,
             "delete" => delete_history_item(app.clone(), request.hash).await,
             "edit" => editor::open(app.clone(), request.hash).await,
             "nativeEditorSave" => editor::save(app.clone(), payload).await,
@@ -1190,6 +1191,7 @@ fn history_summary(item: crate::history_views::HistoryRef) -> serde_json::Value 
         "appSource": item.app_source,
         "time": item.time,
         "favorite": item.label & 1 != 0,
+        "note": item.note,
         "tags": item.tags,
         "isRichText": item.is_rich_text,
         "linkResource": item.link_resource,
@@ -1373,6 +1375,19 @@ async fn update_favorite(
         return Err("Clipboard item was not found".to_string());
     }
     Ok(json!({ "favorite": favorite }))
+}
+
+async fn update_note(
+    _app: AppHandle,
+    hash: String,
+    note: String,
+) -> Result<serde_json::Value, String> {
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        crate::clipboard::set_note(&hash, &note)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    Ok(json!({ "note": saved }))
 }
 
 async fn update_item_tag(
@@ -1756,6 +1771,7 @@ mod tests {
                 item_type: crate::clipboard::item::ItemType::Text,
                 time: 123,
                 label: 1,
+                note: String::new(),
                 tags: vec![crate::clipboard::item::ItemTag {
                     id: 7,
                     name: "Work".into(),
@@ -2117,6 +2133,7 @@ mod tests {
             item_type: crate::clipboard::item::ItemType::Link,
             time: 99,
             label: 0,
+            note: String::new(),
             tags: vec![],
             app_source: "Browser".into(),
             app_icon_path: String::new(),
@@ -2152,6 +2169,7 @@ mod tests {
                 item_type: crate::clipboard::item::ItemType::Text,
                 time: (5000 - idx) as u64,
                 label: 0,
+                note: String::new(),
                 tags: vec![],
                 app_source: "Code.exe".into(),
                 app_icon_path: String::new(),

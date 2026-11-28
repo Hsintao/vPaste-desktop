@@ -341,7 +341,7 @@ struct PanelBlock: Decodable {
   let runs: [PanelRun]
   let rows: [[[PanelRun]]]
 }
-struct PanelCard: Decodable {
+struct PanelCard {
   let hash: String
   let itemType: String
   let text: String
@@ -365,6 +365,41 @@ struct PanelCard: Decodable {
   let rich: [PanelBlock]
   // Image, or a File holding exactly one image path (WebView imageExportSourcePath).
   var exportImage = false
+  var note = ""
+}
+extension PanelCard: Decodable {
+  private enum CodingKeys: String, CodingKey {
+    case hash, itemType, text, source, sourceIcon, remote, time, color, favorite, tags
+    case assetPath, animationPath, dimensions, mediaWidth, mediaHeight
+    case displayTitle, displaySubtitle, displaySymbol, fileFormat, isGif, rich
+    case exportImage, note
+  }
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    hash = try container.decode(String.self, forKey: .hash)
+    itemType = try container.decode(String.self, forKey: .itemType)
+    text = try container.decode(String.self, forKey: .text)
+    source = try container.decode(String.self, forKey: .source)
+    sourceIcon = try container.decode(String.self, forKey: .sourceIcon)
+    remote = try container.decode(Bool.self, forKey: .remote)
+    time = try container.decode(UInt64.self, forKey: .time)
+    color = try container.decode(String.self, forKey: .color)
+    favorite = try container.decode(Bool.self, forKey: .favorite)
+    tags = try container.decode([PanelTag].self, forKey: .tags)
+    assetPath = try container.decode(String.self, forKey: .assetPath)
+    animationPath = try container.decode(String.self, forKey: .animationPath)
+    dimensions = try container.decode(String.self, forKey: .dimensions)
+    mediaWidth = try container.decode(Int.self, forKey: .mediaWidth)
+    mediaHeight = try container.decode(Int.self, forKey: .mediaHeight)
+    displayTitle = try container.decode(String.self, forKey: .displayTitle)
+    displaySubtitle = try container.decode(String.self, forKey: .displaySubtitle)
+    displaySymbol = try container.decode(String.self, forKey: .displaySymbol)
+    fileFormat = try container.decode(String.self, forKey: .fileFormat)
+    isGif = try container.decode(Bool.self, forKey: .isGif)
+    rich = try container.decode([PanelBlock].self, forKey: .rich)
+    exportImage = try container.decodeIfPresent(Bool.self, forKey: .exportImage) ?? false
+    note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+  }
 }
 struct PanelCards: Decodable { let cards: [PanelCard] }
 

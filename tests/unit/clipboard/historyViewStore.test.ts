@@ -22,7 +22,7 @@ function backend(total = 5000) {
         if (command === "read_history_card_payloads") {
             return { token, resourceEpoch: 1, cards: (args.hashes as string[]).map(hash => {
                 const index = Number(hash.split("-")[1]);
-                return { item: { ...row(index), content: `complete ${index}`, previewContent: `complete ${index}`, textContent: "", richHtml: "" } };
+                return { item: { ...row(index), label: 1, note: `note ${index}`, content: `complete ${index}`, previewContent: `complete ${index}`, textContent: "", richHtml: "" } };
             }) } as T;
         }
         return undefined as T;
@@ -48,6 +48,8 @@ describe("bounded history data", () => {
         expect(item.isRemoteSource()).toBe(true);
         expect(item.getSourceBundleId()).toBe("com.example.remote");
         expect(item.withTags([{ id: 1, name: "Keep" }]).isRemoteSource()).toBe(true);
+        expect(item.getDisplayNote()).toBe("note 0");
+        expect(item.withNote("updated").getDisplayNote()).toBe("updated");
         store.close();
     });
 
