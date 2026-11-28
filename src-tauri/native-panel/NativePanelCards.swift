@@ -246,6 +246,10 @@ final class PanelCardView: NSView, NSDraggingSource {
     }
   }
   var queueCheckVisible: Bool { !queueCheck.isHidden }
+  var sourceIconFrame: NSRect { iconCrop.frame }
+  var sourceIconImageFrame: NSRect { icon.frame }
+  var favoriteMarkFrame: NSRect { favoriteMark.frame }
+  var headerTintColor: NSColor { tint }
   var headerTitleText: String { title.stringValue }
   private var showsLinkMedia: Bool { card?.itemType == "Link" && linkAutoPreview }
   var linkMediaVisible: Bool { showsLinkMedia }
@@ -321,7 +325,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     textScroll.hasVerticalScroller = false
     textScroll.documentView = text
     iconCrop.wantsLayer = true
-    iconCrop.layer?.masksToBounds = true
+    iconCrop.layer?.masksToBounds = false
     iconCrop.addSubview(icon)
     for view in [
       title, age, iconCrop, textScroll, image, dimensions, formatTag, favoriteMark, kindIcon,
@@ -406,13 +410,18 @@ final class PanelCardView: NSView, NSDraggingSource {
     shortcutHintBadge.frame = NSRect(
       x: 9 * scale, y: bounds.height - 9 * scale - hintSize, width: hintSize, height: hintSize)
     let hasIcon = card.map { !$0.sourceIcon.isEmpty || $0.remote } ?? false
+    let isMacosIcon = card?.sourceIcon.hasSuffix("-macos.png") == true
+    let isRemoteSymbol = card?.remote == true && card?.sourceIcon.isEmpty == true
     let available =
-      bounds.width - 24 * scale - (hasIcon ? 48 * scale : 0)
-      - (card?.favorite == true ? 20 * scale : 0)
-    let formatWidth: CGFloat = formatTag.isHidden ? 0 : min(
-      56 * scale,
-      (formatTag.stringValue as NSString).size(withAttributes: [.font: formatTag.font!]).width
-        + 14 * scale)
+      bounds.width - 24 * scale - (hasIcon ? 34 * scale : 0)
+      - (card?.favorite == true ? 24 * scale : 0)
+    let formatWidth: CGFloat =
+      formatTag.isHidden
+      ? 0
+      : min(
+        56 * scale,
+        (formatTag.stringValue as NSString).size(withAttributes: [.font: formatTag.font!]).width
+          + 14 * scale)
     let titleBudget = max(20 * scale, available - (formatWidth > 0 ? formatWidth + 5 * scale : 0))
     let titleWidth = min(
       titleBudget,
@@ -422,11 +431,20 @@ final class PanelCardView: NSView, NSDraggingSource {
     formatTag.frame = NSRect(
       x: title.frame.maxX + 5 * scale, y: 8 * scale,
       width: min(formatWidth, max(0, available - titleWidth - 5 * scale)), height: 16 * scale)
-    iconCrop.frame = NSRect(
-      x: bounds.width - 56 * scale, y: 0, width: 56 * scale, height: 48 * scale)
-    icon.frame = NSRect(x: -5 * scale, y: -12 * scale, width: 72 * scale, height: 72 * scale)
+    if isMacosIcon {
+      iconCrop.frame = NSRect(
+        x: bounds.width - 41 * scale, y: 8 * scale, width: 32 * scale, height: 32 * scale)
+      icon.frame = iconCrop.bounds
+    } else {
+      iconCrop.frame = NSRect(
+        x: bounds.width - 38 * scale, y: 11 * scale, width: 26 * scale, height: 26 * scale)
+      icon.frame =
+        isRemoteSymbol
+        ? NSRect(x: 2 * scale, y: 2 * scale, width: 22 * scale, height: 22 * scale)
+        : iconCrop.bounds
+    }
     favoriteMark.frame = NSRect(
-      x: bounds.width - (hasIcon ? 76 : 28) * scale, y: 16 * scale, width: 18 * scale,
+      x: bounds.width - (hasIcon ? 64 : 30) * scale, y: 15 * scale, width: 18 * scale,
       height: 18 * scale)
     image.frame = mediaRect
     if let card, card.mediaWidth > 0, card.mediaHeight > 0 {
@@ -641,22 +659,11 @@ final class PanelCardView: NSView, NSDraggingSource {
     formatter.locale = Locale(identifier: chinese ? "zh_CN" : "en_US")
     formatter.unitsStyle = .abbreviated
     age.stringValue = formatter.localizedString(for: date, relativeTo: Date())
-    let defaults: [String: UInt32] = [
-      "Image": 0xff9800, "Text": 0x4caf50, "TextFile": 0x4caf50, "Link": 0x2f6fed, "File": 0x00bcd4,
-      "Color": 0x2196f3,
-    ]
     headerGradientEnd = nil
-    let hasSourceIcon = !card.sourceIcon.isEmpty || card.remote
-    if let color = panelColor(card.color) {
-      tint = PanelStyle.headerContrast(color)
-    } else if hasSourceIcon {
-      tint = PanelStyle.rgb(0x747c87)
-      headerGradientEnd = PanelStyle.rgb(0x565e68)
-    } else {
-      tint = PanelStyle.headerContrast(PanelStyle.rgb(defaults[card.itemType] ?? 0x4caf50))
-      if card.itemType == "Link" {
-        headerGradientEnd = PanelStyle.headerContrast(PanelStyle.rgb(0x66c2ff))
-      }
+    let category = PanelStyle.category(forItemType: visualType)
+    tint = PanelStyle.headerContrast(PanelStyle.categoryCardColor(category))
+    if category == .link {
+      headerGradientEnd = PanelStyle.headerContrast(PanelStyle.rgb(0x66c2ff))
     }
     formatTag.textColor = tint
     dimensions.stringValue = card.dimensions

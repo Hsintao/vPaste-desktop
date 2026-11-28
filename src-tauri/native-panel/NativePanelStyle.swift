@@ -89,6 +89,16 @@ class PanelCursorRegion: NSView {
   }
 }
 
+enum PanelCategory: String, Equatable, CaseIterable {
+  case all
+  case favorite
+  case text
+  case image
+  case link
+  case file
+  case color
+}
+
 // Native counterparts of Clipboard.module.css / src/ui/tokens.css. The page's
 // PanelBackdrop tints Clear Liquid Glass; the toolbar uses a denser fill.
 @MainActor
@@ -168,6 +178,66 @@ enum PanelStyle {
     return NSColor(
       srgbRed: color.redComponent * low, green: color.greenComponent * low,
       blue: color.blueComponent * low, alpha: 1)
+  }
+
+  static func category(forItemType itemType: String) -> PanelCategory {
+    switch itemType {
+    case "Image": return .image
+    case "Link": return .link
+    case "File": return .file
+    case "Color": return .color
+    default: return .text
+    }
+  }
+
+  static func category(forLucide icon: PanelLucideIcon) -> PanelCategory {
+    switch icon {
+    case .text: return .text
+    case .image: return .image
+    case .link: return .link
+    case .file: return .file
+    case .color: return .color
+    }
+  }
+
+  static func category(forFilterLabel label: String) -> PanelCategory? {
+    guard label.hasPrefix("__filter:"),
+      let data = String(label.dropFirst("__filter:".count)).data(using: .utf8),
+      let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let itemType = payload["item_type"] as? String, !itemType.isEmpty
+    else { return nil }
+    return category(forItemType: itemType)
+  }
+
+  static func categoryCardColor(_ category: PanelCategory) -> NSColor {
+    switch category {
+    case .all: return rgb(0x2466d8)
+    case .favorite: return rgb(0x8b5cf6)
+    case .text: return rgb(0x4caf50)
+    case .image: return rgb(0xff9800)
+    case .link: return rgb(0x2f6fed)
+    case .file: return rgb(0x00bcd4)
+    case .color: return rgb(0xec4899)
+    }
+  }
+
+  static func categoryTabColor(_ category: PanelCategory, dark: Bool) -> NSColor {
+    switch category {
+    case .all: return rgb(dark ? 0x8ab7ff : 0x2466d8)
+    case .favorite: return rgb(dark ? 0xa78bfa : 0x8b5cf6)
+    case .text: return rgb(dark ? 0x66d47a : 0x3d9a41)
+    case .image: return rgb(dark ? 0xffb74d : 0xe68900)
+    case .link: return rgb(dark ? 0x6ba1ff : 0x2f6fed)
+    case .file: return rgb(dark ? 0x4dd0e1 : 0x0097a7)
+    case .color: return rgb(dark ? 0xf472b6 : 0xec4899)
+    }
+  }
+
+  static func categoryBezelColor(_ category: PanelCategory, dark: Bool) -> NSColor {
+    let base: NSColor = category == .all
+      ? rgb(dark ? 0x3b82f6 : 0x2466d8)
+      : headerContrast(categoryCardColor(category))
+    return base.withAlphaComponent(dark ? 0.90 : 0.92)
   }
 }
 
