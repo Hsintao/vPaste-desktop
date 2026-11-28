@@ -30,7 +30,9 @@ fn generate_tray_icon_mask() {
 
     let output_path =
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("vpaste-tray.rgba");
-    fs::write(output_path, pixmap.data()).expect("write tray RGBA mask");
+    if fs::read(&output_path).ok().as_deref() != Some(pixmap.data()) {
+        fs::write(output_path, pixmap.data()).expect("write tray RGBA mask");
+    }
 }
 
 fn generate_onboarding_art() {
@@ -110,16 +112,29 @@ fn build_swift_macos() {
 
     println!("cargo:rerun-if-env-changed=SDKROOT");
     println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
-    let liquid_glass_sdk = Command::new("xcrun")
+    let sdk_path = Command::new("xcrun")
         .arg("--show-sdk-path")
         .output()
         .ok()
         .filter(|output| output.status.success())
-        .is_some_and(|output| {
-            PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
-                .join("System/Library/Frameworks/AppKit.framework/Headers/NSGlassEffectView.h")
-                .is_file()
-        });
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|path| !path.is_empty());
+    let liquid_glass_sdk = sdk_path.as_deref().is_some_and(|sdk| {
+        PathBuf::from(sdk)
+            .join("System/Library/Frameworks/AppKit.framework/Headers/NSGlassEffectView.h")
+            .is_file()
+    });
+    let profile = env::var("PROFILE").unwrap_or_default();
+    let swift_build_dir = out_dir.join("swift-build");
+    let output_file_map = prepare_swift_incremental_build(
+        &swift_build_dir,
+        &target,
+        sdk_path.as_deref(),
+        liquid_glass_sdk,
+        &profile,
+        &sources,
+    );
+    let swift_jobs = swift_parallel_jobs().to_string();
     let mut swift = Command::new("xcrun");
     if liquid_glass_sdk {
         swift.args(["swiftc", "-D", "VPASTE_LIQUID_GLASS_SDK"]);
@@ -130,6 +145,10 @@ fn build_swift_macos() {
         swift.args(["-D", "VPASTE_NATIVE_DEBUG"]);
     }
     let status = swift
+        .arg("-incremental")
+        .arg("-output-file-map")
+        .arg(&output_file_map)
+        .args(["-j", &swift_jobs])
         .args(["-emit-library", "-static", "-parse-as-library"])
         .args(["-swift-version", "5", "-module-name", "VPasteNative"])
         .args([
@@ -622,6 +641,108 @@ fn select_windows_sdk_version() -> String {
          Install Windows 11 SDK 10.0.22000.0 or newer via Visual Studio Installer, or set WindowsSdkDir / VPASTE_WINDOWS_SDK_VERSION.",
         roots
     );
+}
+
+/// Prepares the Swift driver's `-output-file-map` so unchanged `.swift` files are reused across rebuilds.
+fn prepare_swift_incremental_build(
+    build_dir: &Path,
+    target: &str,
+    sdk_path: Option<&str>,
+    liquid_glass_sdk: bool,
+    profile: &str,
+    sources: &[&str],
+) -> PathBuf {
+    let config_stamp = format!(
+        "target={target}\nsdk={}\nliquid_glass={liquid_glass_sdk}\nprofile={profile}\nsources={}\n",
+        sdk_path.unwrap_or(""),
+        sources.join(","),
+    );
+    let stamp_path = build_dir.join("build-config.txt");
+    if fs::read_to_string(&stamp_path).ok().as_deref() != Some(config_stamp.as_str()) {
+        if build_dir.exists() {
+            let _ = fs::remove_dir_all(build_dir);
+        }
+        fs::create_dir_all(build_dir).expect("create Swift incremental build directory");
+        fs::write(&stamp_path, config_stamp).expect("write Swift build config stamp");
+    } else {
+        fs::create_dir_all(build_dir).expect("create Swift incremental build directory");
+    }
+
+    let mut map = serde_json::Map::new();
+    let mut root_entry = serde_json::Map::new();
+    root_entry.insert(
+        "swift-dependencies".to_string(),
+        serde_json::Value::String(
+            build_dir
+                .join("master.swiftdeps")
+                .to_string_lossy()
+                .into_owned(),
+        ),
+    );
+    map.insert(String::new(), serde_json::Value::Object(root_entry));
+
+    for source in sources {
+        let key = source.replace(['/', '\\'], "_");
+        let mut entry = serde_json::Map::new();
+        entry.insert(
+            "object".to_string(),
+            serde_json::Value::String(
+                build_dir
+                    .join(format!("{key}.o"))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        );
+        entry.insert(
+            "dependencies".to_string(),
+            serde_json::Value::String(
+                build_dir
+                    .join(format!("{key}.d"))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        );
+        entry.insert(
+            "swift-dependencies".to_string(),
+            serde_json::Value::String(
+                build_dir
+                    .join(format!("{key}.swiftdeps"))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        );
+        entry.insert(
+            "swiftmodule".to_string(),
+            serde_json::Value::String(
+                build_dir
+                    .join(format!("{key}~partial.swiftmodule"))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        );
+        map.insert((*source).to_string(), serde_json::Value::Object(entry));
+    }
+
+    let map_path = build_dir.join("output-file-map.json");
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(map))
+        .expect("serialize Swift output-file-map");
+    if fs::read_to_string(&map_path).ok().as_deref() != Some(json.as_str()) {
+        fs::write(&map_path, json).expect("write Swift output-file-map");
+    }
+    map_path
+}
+
+fn swift_parallel_jobs() -> usize {
+    env::var("CARGO_BUILD_JOBS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|&jobs| jobs > 0)
+        .or_else(|| {
+            std::thread::available_parallelism()
+                .ok()
+                .map(|jobs| jobs.get())
+        })
+        .unwrap_or(4)
 }
 
 /// Extracts `paths.runtimeLibraryPaths` from `swiftc -print-target-info`.
