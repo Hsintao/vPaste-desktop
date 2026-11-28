@@ -93,6 +93,15 @@ final class PanelTabButton: PanelPointerButton {
   var scale: CGFloat = 1
   var emoji = ""
   var symbol = ""
+  private let hintBadge = PanelShortcutHintBadge()
+  var quickInputHint: String? {
+    didSet {
+      if oldValue != quickInputHint {
+        hintBadge.text = quickInputHint ?? ""
+        needsLayout = true
+      }
+    }
+  }
   var selected = false {
     didSet {
       state = selected ? .on : .off
@@ -107,8 +116,16 @@ final class PanelTabButton: PanelPointerButton {
     focusRingType = .none
     setButtonType(.momentaryChange)
     setAccessibilityRole(.radioButton)
+    addSubview(hintBadge)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override func layout() {
+    super.layout()
+    let size = 14 * scale
+    hintBadge.fontSize = 9 * scale
+    hintBadge.cornerRadius = 4 * scale
+    hintBadge.frame = NSRect(x: max(0, bounds.width - size - 5 * scale), y: (bounds.height - size) / 2, width: size, height: size)
+  }
   override func rightMouseDown(with event: NSEvent) { onContextMenu?(NSEvent.mouseLocation) }
   override func mouseDown(with event: NSEvent) {
     if event.modifierFlags.contains(.control) { rightMouseDown(with: event) }
@@ -430,6 +447,10 @@ final class PanelLegacyToolbar: NSView {
     tabStrip.interactionEnabled = !locked
   }
   func cancelInteraction() { tabStrip.cancelInteraction() }
+  func setQuickInputHintsVisible(_ visible: Bool) {
+    if tabs.indices.contains(0) { tabs[0].quickInputHint = visible ? "A" : nil }
+    if tabs.indices.contains(1) { tabs[1].quickInputHint = visible ? "F" : nil }
+  }
   func setInfoVisible(_ visible: Bool) { developer?.infoVisible = visible }
   func setQueueActive(_ active: Bool) {
     queueButton?.active = active

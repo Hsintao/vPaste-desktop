@@ -21,6 +21,7 @@ protocol PanelToolbarContent: AnyObject {
   func setInfoVisible(_ visible: Bool)
   func setQueueActive(_ active: Bool)
   func setNavigationLocked(_ locked: Bool)
+  func setQuickInputHintsVisible(_ visible: Bool)
   func cancelInteraction()
   func releaseContent()
 }
@@ -84,6 +85,7 @@ final class PanelToolbar: NSView {
   func setInfoVisible(_ visible: Bool) { content?.setInfoVisible(visible) }
   func setQueueActive(_ active: Bool) { content?.setQueueActive(active) }
   func setNavigationLocked(_ locked: Bool) { content?.setNavigationLocked(locked) }
+  func setQuickInputHintsVisible(_ visible: Bool) { content?.setQuickInputHintsVisible(visible) }
   func cancelInteraction() { content?.cancelInteraction() }
   func releaseContent() {
     content?.releaseContent()
@@ -153,6 +155,7 @@ final class PanelToolbarState: ObservableObject {
   @Published var infoVisible = false
   @Published var queueActive = false
   @Published private(set) var navigationLocked = false
+  @Published var quickInputHintsVisible = false
   @Published private(set) var searchOpen = false
   let scale: CGFloat
   let chinese: Bool
@@ -338,6 +341,7 @@ final class PanelSwiftUIToolbarHost: PanelToolbarHostingView<PanelToolbarView>, 
   func setInfoVisible(_ visible: Bool) { state.infoVisible = visible }
   func setQueueActive(_ active: Bool) { state.queueActive = active }
   func setNavigationLocked(_ locked: Bool) { state.setNavigationLocked(locked) }
+  func setQuickInputHintsVisible(_ visible: Bool) { state.quickInputHintsVisible = visible }
   func cancelInteraction() { state.cancelInteraction() }
   func setTabs(_ tabs: [PanelTab]) { state.setTabs(tabs) }
   func releaseContent() {
@@ -532,6 +536,27 @@ private struct PanelNativeSearch: NSViewRepresentable {
 @MainActor
 final class PanelFilterButton: PanelPointerButton {
   var onContextMenu: ((NSPoint) -> Void)?
+  private let hintBadge = PanelShortcutHintBadge()
+  var quickInputHint: String? {
+    didSet {
+      if oldValue != quickInputHint {
+        hintBadge.text = quickInputHint ?? ""
+        needsLayout = true
+      }
+    }
+  }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    hintBadge.fontSize = 9
+    hintBadge.cornerRadius = 4
+    addSubview(hintBadge)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override func layout() {
+    super.layout()
+    let size: CGFloat = 14
+    hintBadge.frame = NSRect(x: max(0, bounds.width - size - 3), y: (bounds.height - size) / 2, width: size, height: size)
+  }
   override var acceptsFirstResponder: Bool { false }
   override var canBecomeKeyView: Bool { false }
   override var visibleRect: NSRect {
@@ -593,6 +618,13 @@ final class PanelFilterControl: NSView {
       #endif
       button.state = selected ? .on : .off
       button.isEnabled = !state.navigationLocked
+      if index == 0 {
+        button.quickInputHint = state.quickInputHintsVisible ? "A" : nil
+      } else if index == 1 {
+        button.quickInputHint = state.quickInputHintsVisible ? "F" : nil
+      } else {
+        button.quickInputHint = nil
+      }
     }
   }
 

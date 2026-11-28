@@ -12,8 +12,12 @@ import QuartzCore
 
 final class NativeHistoryPanel: NSPanel {
   var keyHandler: ((NSEvent) -> Bool)?
+  var searchPlainPasteHandler: ((NSEvent) -> Bool)?
+  var flagsChangedHandler: ((NSEvent.ModifierFlags) -> Void)?
   var pointerHandler: (() -> Void)?
   var interceptEditorInput: (() -> Bool)?
+  var quickInputEnabled = true
+  var pasteAsTextShortcut = "Shift+Enter"
   var sizePreview = false { didSet { updateGlassAppearance() } }
   init(dockedFrame: NSRect) {
     super.init(
@@ -80,6 +84,17 @@ final class NativeHistoryPanel: NSPanel {
     if [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel].contains(event.type) {
       pointerHandler?()
     }
+    if event.type == .flagsChanged {
+      flagsChangedHandler?(event.modifierFlags)
+    }
+    if event.type == .keyDown, let editor = firstResponder as? NSTextView, !editor.hasMarkedText() {
+      if quickInputEnabled && PanelKeyboardShortcuts.quickInputAction(for: event) != nil,
+        keyHandler?(event) == true { return }
+      if PanelKeyboardShortcuts.matches(event, shortcut: pasteAsTextShortcut),
+        searchPlainPasteHandler?(event) == true { return }
+      if PanelKeyboardShortcuts.matchesSearchShortcut(event),
+        keyHandler?(event) == true { return }
+    }
     super.sendEvent(event)
   }
   static func forwardStandardTextEditShortcut(_ event: NSEvent, to editor: NSTextView, sender: Any?) -> Bool {
@@ -116,11 +131,20 @@ final class NativeHistoryPanel: NSPanel {
     // SwiftUI buttons and a collapsed search can leave focus on the toolbar or
     // window. Keep main commands available without stealing text-copy, cursor
     // movement or Escape from an active input-method composition.
-    let toolbarCommand = !composing && command && (character == "f" || character == "r")
+    let toolbarCommand = !composing && (PanelKeyboardShortcuts.matchesSearchShortcut(event)
+      || (command && character == "r"))
     let dismissCommand = event.keyCode == 53 && editor == nil
     let categoryCommand = !composing && event.keyCode == 48 && event.modifierFlags.contains(.control)
       && !event.modifierFlags.contains(.command) && !event.modifierFlags.contains(.option)
-    if (firstResponder is PanelList || toolbarCommand || dismissCommand || categoryCommand),
+    let quickInputCommand = !composing && quickInputEnabled
+      && PanelKeyboardShortcuts.quickInputAction(for: event) != nil
+    let plainPasteCommand = !composing
+      && PanelKeyboardShortcuts.matches(event, shortcut: pasteAsTextShortcut)
+    let editCommand = editor == nil && event.keyCode == 120
+      && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+    if plainPasteCommand, editor != nil, searchPlainPasteHandler?(event) == true { return true }
+    if (firstResponder is PanelList || toolbarCommand || dismissCommand || categoryCommand
+      || quickInputCommand || plainPasteCommand || editCommand),
       keyHandler?(event) == true { return true }
     if let editor, Self.forwardStandardTextEditShortcut(event, to: editor, sender: self) {
       return true
@@ -263,7 +287,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   private var queryRequestId: UInt64?
   private var loadingQuery: Query?
   private var readyQuery: Query?
-  private var searchEnter: Query?
+  private var searchEnter: (query: Query, plainText: Bool)?
+  private var quickInputHintsVisible = false
   private var searchEditor: NSTextView? { search.currentEditor() as? NSTextView }
   private var currentQuery: Query {
     Query(keywords: searchEditor?.string ?? search.stringValue, label: filter, tabId: activeTabId)
@@ -322,7 +347,17 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 2)
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     window.delegate = self
+    window.quickInputEnabled = config.isQuickInputEnabled
+    window.pasteAsTextShortcut = config.resolvedPasteAsTextShortcut
     window.keyHandler = { [weak self] event in self?.key(event) ?? false }
+    window.searchPlainPasteHandler = { [weak self] event in
+      guard let self, !event.isARepeat else { return true }
+      self.searchFirstResult(plainText: true)
+      return true
+    }
+    window.flagsChangedHandler = { [weak self] flags in
+      self?.syncQuickInputHints(flags: flags)
+    }
     window.pointerHandler = { [weak self] in self?.previews.cancelHover() }
     window.interceptEditorInput = { [weak self] in
       guard let editor = self?.tabEditor else { return false }
@@ -781,6 +816,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   func dismiss(animated: Bool = true) {
     guard !closed else { return }
     searchEnter = nil
+    setQuickInputHintsVisible(false)
     closeTabEditor()
     toolbar.cancelInteraction()
     if animated {
@@ -838,6 +874,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     list.delegate = nil
     window.delegate = nil
     window.keyHandler = nil
+    window.searchPlainPasteHandler = nil
+    window.flagsChangedHandler = nil
     window.pointerHandler = nil
     window.interceptEditorInput = nil
     if panelDiagnosticsEnabled {
@@ -849,12 +887,29 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   }
   func windowDidBecomeKey(_ notification: Notification) {
     bridge.setKey(window.isKeyWindow)
+    syncQuickInputHints(flags: NSEvent.modifierFlags)
     if onboarding?.model.state.step == 1 { onboarding?.model.perform("status") }
   }
   func windowDidResignKey(_ notification: Notification) {
     bridge.setKey(false)
     searchEnter = nil
+    setQuickInputHintsVisible(false)
     scheduleFocusLoss()
+  }
+  private func syncQuickInputHints(flags: NSEvent.ModifierFlags) {
+    let optionOnly = flags.contains(.option) && !flags.contains(.command) && !flags.contains(.control)
+    let allowed = config.isQuickInputEnabled && !closed && !hiding && window.isKeyWindow
+      && onboarding == nil && tabEditor == nil && window.attachedSheet == nil && !dragging
+    setQuickInputHintsVisible(allowed && optionOnly)
+  }
+  private func setQuickInputHintsVisible(_ visible: Bool) {
+    guard quickInputHintsVisible != visible else { return }
+    quickInputHintsVisible = visible
+    toolbar.setQuickInputHintsVisible(visible)
+    for item in list.visibleItems() {
+      guard let cardItem = item as? PanelCardItem, let path = list.indexPath(for: item) else { continue }
+      cardItem.cardView.shortcutHint = visible && path.item < 9 ? "\(path.item + 1)" : nil
+    }
   }
   private func retainMainAppearanceForPreview(windowNumber number: Int) {
     // AppKit may finish assigning the main role after its key notification.
@@ -975,13 +1030,16 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     loadingQuery = nil
     searchEnter = nil
   }
-  private func searchFirstResult() {
+  private func searchFirstResult(plainText: Bool = false) {
     guard !busyAction, !hiding, !dragging, searchEditor?.hasMarkedText() != true,
       NSApp.currentEvent?.isARepeat != true else { return }
-    if hasCurrentResults { action("paste", at: 0); return }
+    if hasCurrentResults {
+      action(plainText && !pasteQueue.active ? "paste-plain" : "paste", at: 0)
+      return
+    }
     let query = currentQuery
     if loadingQuery != query { reload() }
-    if loadingQuery == query { searchEnter = query }
+    if loadingQuery == query { searchEnter = (query, plainText) }
   }
   private func showQueryLoading() {
     let title = local("Loading history…", "正在加载历史记录…")
@@ -1050,7 +1108,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       "revalidatePreview": revalidatePreview]) { [weak self] result in
       guard let self, self.generation == epoch, !self.closed, !self.hiding,
         self.currentQuery == query, self.searchEditor?.hasMarkedText() != true else { return }
-      let enter = self.searchEnter == query
+      let pendingEnter = self.searchEnter?.query == query ? self.searchEnter : nil
       self.abandonQuery()
       do {
         let page = try panelDecode(PanelPage.self, result.get())
@@ -1060,8 +1118,10 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
         self.scheduleViewport()
         // Resigning the window, app deactivation and ending field editing all
         // clear the intent; only the still-active field can consume the reply.
-        if enter, let editor = self.searchEditor,
-          self.window.firstResponder === editor { self.action("paste", at: 0) }
+        if let pendingEnter, let editor = self.searchEditor,
+          self.window.firstResponder === editor {
+          self.action(pendingEnter.plainText && !self.pasteQueue.active ? "paste-plain" : "paste", at: 0)
+        }
         self.synchronizeHistoryIfNeeded()
       } catch {
         self.filterEntryPending = false
@@ -1343,6 +1403,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
         ? entry.map { pasteQueue.selectedHashes.contains($0.hash) } ?? false : index == selected)
     view.queueSelectionMode = pasteQueue.active
     view.queueKeyboardFocused = index == queueKeyboardIndex
+    view.shortcutHint = quickInputHintsVisible && index < 9 ? "\(index + 1)" : nil
     if let hash = entry?.hash, filterEntryHashes.contains(hash), !filterEntryAnimated.contains(hash) {
       filterEntryAnimated.insert(hash)
       view.playFilterEntry(sequence: filterEntrySequence, hash: hash, index: index)
@@ -1604,11 +1665,25 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       changeFilter((filterIndex + (event.modifierFlags.contains(.shift) ? -1 : 1) + total) % total)
       return true
     }
-    if event.modifierFlags.contains(.command) {
-      if event.charactersIgnoringModifiers?.lowercased() == "f" {
-        toolbar.beginSearch()
-        return true
+    if config.isQuickInputEnabled, let quickAction = PanelKeyboardShortcuts.quickInputAction(for: event) {
+      switch quickAction {
+      case .tab(let tabIndex):
+        setQuickInputHintsVisible(false)
+        changeFilter(tabIndex)
+      case .item(let index):
+        if !event.isARepeat, hasCurrentResults, index < count {
+          setQuickInputHintsVisible(false)
+          select(index, scroll: false)
+          action("paste", at: index)
+        }
       }
+      return true
+    }
+    if PanelKeyboardShortcuts.matchesSearchShortcut(event) {
+      toolbar.beginSearch()
+      return true
+    }
+    if event.modifierFlags.contains(.command) {
       if event.charactersIgnoringModifiers?.lowercased() == "c" {
         guard event.modifierFlags.intersection([.shift, .option, .control]).isEmpty
         else { return false }
@@ -1620,9 +1695,26 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
         return true
       }
     }
+    if PanelKeyboardShortcuts.matches(event, shortcut: config.resolvedPasteAsTextShortcut) {
+      if !event.isARepeat {
+        if pasteQueue.active {
+          if queueKeyboardIndex != nil { action("paste", at: selected) }
+        } else {
+          action("paste-plain", at: selected)
+        }
+      }
+      return true
+    }
     switch event.keyCode {
     case 53:
       escapeSearch()
+      return true
+    case 120 where event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty:
+      if !event.isARepeat, hasCurrentResults, let entry = ref(selected),
+        PanelContextMenu.isEditableText(entry.itemType) {
+        setQuickInputHintsVisible(false)
+        menuRun("edit", ["hash": entry.hash], success: nil, reload: false)
+      }
       return true
     case 123:
       select(max(0, selected - 1), scroll: true)
@@ -1631,6 +1723,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       select(min(count - 1, selected + 1), scroll: true)
       return true
     case 125:
+      setQuickInputHintsVisible(false)
       openContextMenu(at: selected, point: nil)
       return true
     case 36, 76:
@@ -1652,12 +1745,13 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   }
   private func action(_ operation: String, at index: Int) {
     guard !busyAction, let entry = ref(index) else { return }
-    if operation == "paste", !hasCurrentResults { return }
+    if (operation == "paste" || operation == "paste-plain"), !hasCurrentResults { return }
     let hash = entry.hash
     if operation == "paste" && pasteQueue.active {
       toggleQueueSelection(at: index)
       return
     }
+    if operation == "paste-plain" && pasteQueue.active { return }
     perform(operation, hash: hash)
   }
   private func perform(_ operation: String, hash: String) {

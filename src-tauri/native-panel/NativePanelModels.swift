@@ -21,6 +21,8 @@ struct PanelConfiguration: Decodable {
   let mousePasteMode: String
   let hoverPreviewEnabled: Bool
   let tabQuickSelectEnabled: Bool
+  var quickInputEnabled: Bool? = nil
+  var pasteAsTextShortcut: String? = nil
   let dockedFrame: PanelFrame?
   let panelHeight: Double
   let horizontalBleed: Double
@@ -29,6 +31,115 @@ struct PanelConfiguration: Decodable {
   let showCurve: [Double]
   let hideCurve: [Double]
   var chinese: Bool { language == "Chinese" || language.hasPrefix("zh") }
+  var isQuickInputEnabled: Bool { quickInputEnabled ?? true }
+  var resolvedPasteAsTextShortcut: String {
+    let trimmed = pasteAsTextShortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return trimmed.isEmpty ? "Shift+Enter" : trimmed
+  }
+}
+
+enum PanelQuickInputAction: Equatable {
+  case tab(Int)
+  case item(Int)
+}
+
+enum PanelKeyboardShortcuts {
+  // Physical macOS keyCodes for Option quick-input (Option composes dead keys/symbols).
+  private static let digitKeyCodeToIndex: [UInt16: Int] = [
+    18: 0, // 1
+    19: 1, // 2
+    20: 2, // 3
+    21: 3, // 4
+    23: 4, // 5
+    22: 5, // 6
+    26: 6, // 7
+    28: 7, // 8
+    25: 8, // 9
+  ]
+
+  static func quickInputAction(for event: NSEvent) -> PanelQuickInputAction? {
+    let flags = event.modifierFlags.intersection([.command, .option, .control])
+    guard flags == .option else { return nil }
+    if event.keyCode == 0 { return .tab(0) } // A -> All
+    if event.keyCode == 3 { return .tab(1) } // F -> Favorites
+    if let index = digitKeyCodeToIndex[event.keyCode] {
+      return .item(index)
+    }
+    return nil
+  }
+
+  static func matchesSearchShortcut(_ event: NSEvent) -> Bool {
+    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    guard flags == .command || flags == .control else { return false }
+    return event.keyCode == 3 || event.charactersIgnoringModifiers?.lowercased() == "f"
+  }
+
+  private static let functionKeyCodes: [String: UInt16] = [
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+    "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+  ]
+
+  private static let physicalKeyCodes: [String: UInt16] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+    "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+    "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
+    "m": 46, ".": 47, "`": 50,
+  ]
+
+  static func matches(_ event: NSEvent, shortcut: String) -> Bool {
+    let parts = shortcut
+      .split(separator: "+")
+      .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+      .filter { !$0.isEmpty }
+    guard let rawKey = parts.last else { return false }
+
+    var expectedModifiers: NSEvent.ModifierFlags = []
+    for part in parts.dropLast() {
+      switch part {
+      case "control", "ctrl": expectedModifiers.insert(.control)
+      case "command", "cmd", "meta", "super", "win", "windows": expectedModifiers.insert(.command)
+      case "option", "alt": expectedModifiers.insert(.option)
+      case "shift": expectedModifiers.insert(.shift)
+      default: return false
+      }
+    }
+
+    let actualModifiers = event.modifierFlags.intersection([.control, .command, .option, .shift])
+    guard actualModifiers == expectedModifiers else { return false }
+
+    switch rawKey {
+    case "enter", "return":
+      return event.keyCode == 36 || event.keyCode == 76
+    case "space", "spacebar":
+      return event.keyCode == 49
+    case "tab":
+      return event.keyCode == 48
+    case "escape", "esc":
+      return event.keyCode == 53
+    case "backspace":
+      return event.keyCode == 51
+    case "delete", "del":
+      return event.keyCode == 117
+    case "arrowleft":
+      return event.keyCode == 123
+    case "arrowright":
+      return event.keyCode == 124
+    case "arrowdown":
+      return event.keyCode == 125
+    case "arrowup":
+      return event.keyCode == 126
+    default:
+      if let code = functionKeyCodes[rawKey] {
+        return event.keyCode == code
+      }
+      if let code = physicalKeyCodes[rawKey], event.keyCode == code {
+        return true
+      }
+      return event.charactersIgnoringModifiers?.lowercased() == rawKey
+    }
+  }
 }
 // Queue selection carries metadata and hashes, never card/image payloads.
 struct PanelPasteQueueStatus: Decodable {

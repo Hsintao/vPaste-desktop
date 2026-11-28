@@ -147,6 +147,54 @@ private final class PanelCardContent: NSView {
 }
 
 @MainActor
+final class PanelShortcutHintBadge: NSView {
+  var text = "" {
+    didSet {
+      if oldValue != text {
+        isHidden = text.isEmpty
+        needsDisplay = true
+      }
+    }
+  }
+  var fontSize: CGFloat = 12 {
+    didSet { if oldValue != fontSize { needsDisplay = true } }
+  }
+  var cornerRadius: CGFloat = 6 {
+    didSet { if oldValue != cornerRadius { needsDisplay = true } }
+  }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    isHidden = true
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    guard !text.isEmpty else { return }
+    let dark = PanelStyle.dark(self)
+    let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+    let path = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
+    (dark ? PanelStyle.rgb(0x171d25, 0.90) : NSColor.white.withAlphaComponent(0.94)).setFill()
+    path.fill()
+    (dark ? NSColor.white.withAlphaComponent(0.24) : NSColor.black.withAlphaComponent(0.16)).setStroke()
+    path.lineWidth = 0.75
+    path.stroke()
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+      .foregroundColor: dark ? PanelStyle.rgb(0xf4f7fb) : PanelStyle.rgb(0x1f2933),
+    ]
+    let size = (text as NSString).size(withAttributes: attrs)
+    (text as NSString).draw(
+      at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
+      withAttributes: attrs)
+  }
+}
+
+@MainActor
 final class PanelCardView: NSView, NSDraggingSource {
   override var isFlipped: Bool { true }
   private let content = PanelCardContent()
@@ -167,6 +215,7 @@ final class PanelCardView: NSView, NSDraggingSource {
   private var tagBadges: [NSTextField] = []
   private let selectionOutline = CAShapeLayer()
   private let queueCheck = NSImageView()
+  private let shortcutHintBadge = PanelShortcutHintBadge()
   private var headerGradientEnd: NSColor?
   private var richDark = false
   private var tracking: NSTrackingArea?
@@ -200,6 +249,11 @@ final class PanelCardView: NSView, NSDraggingSource {
   var queueKeyboardFocused = false {
     didSet {
       if oldValue != queueKeyboardFocused { selectionOutline.isHidden = !showsSelectionOutline }
+    }
+  }
+  var shortcutHint: String? {
+    didSet {
+      if oldValue != shortcutHint { shortcutHintBadge.text = shortcutHint ?? "" }
     }
   }
   private var showsSelectionOutline: Bool { selected || (queueSelectionMode && queueKeyboardFocused) }
@@ -264,7 +318,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     iconCrop.addSubview(icon)
     for view in [
       title, age, iconCrop, textScroll, image, dimensions, formatTag, favoriteMark, kindIcon,
-      fileFormat, detailTitle, detailSubtitle,
+      fileFormat, detailTitle, detailSubtitle, shortcutHintBadge,
     ] { content.addSubview(view) }
     for field in [formatTag, dimensions, fileFormat] {
       field.alignment = .center
@@ -338,6 +392,11 @@ final class PanelCardView: NSView, NSDraggingSource {
     queueCheck.layer?.backgroundColor = PanelStyle.control(self, hover: false).cgColor
     queueCheck.contentTintColor = PanelStyle.accent(self)
     updateQueueCheck()
+    let hintSize = 22 * scale
+    shortcutHintBadge.fontSize = 12 * scale
+    shortcutHintBadge.cornerRadius = 6 * scale
+    shortcutHintBadge.frame = NSRect(
+      x: 9 * scale, y: bounds.height - 9 * scale - hintSize, width: hintSize, height: hintSize)
     let hasIcon = card.map { !$0.sourceIcon.isEmpty || $0.remote } ?? false
     let available =
       bounds.width - 24 * scale - (hasIcon ? 48 * scale : 0)
@@ -795,6 +854,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     selected = false
     queueSelectionMode = false
     queueKeyboardFocused = false
+    shortcutHint = nil
     hoverLeft?()
     hoverEntered = nil
     hoverLeft = nil

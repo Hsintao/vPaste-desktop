@@ -290,6 +290,13 @@ fn present(
                 "mousePasteMode": config.mouse_paste_mode,
                 "hoverPreviewEnabled": config.hover_preview_enabled,
                 "tabQuickSelectEnabled": config.tab_quick_select_enabled,
+                "quickInputEnabled": config.quick_input_enabled,
+                "pasteAsTextShortcut": config
+                    .shortcut_keys
+                    .paste_into_plain_text
+                    .as_deref()
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or("Shift+Enter"),
                 "dockedFrame": main_docked_frame(&app),
                 "panelHeight": crate::CLIPBOARD_WINDOW_HEIGHT * scale,
                 "horizontalBleed": 0.0,
