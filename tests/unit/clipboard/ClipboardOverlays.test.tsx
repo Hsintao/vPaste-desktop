@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     ClipboardContextMenus,
     DeleteConfirmDialog,
+    FavoriteNoteDialog,
     TabContextMenu,
     TagCreateChoicePopover,
 } from "../../../src/clipboard/ClipboardOverlays";
@@ -158,5 +159,23 @@ describe("clipboard overlays", () => {
 
         expect(onCancel).toHaveBeenCalledOnce();
         expect(onConfirm).toHaveBeenCalledOnce();
+    });
+
+    it("edits a favorite note with Enter and clears it explicitly", async () => {
+        const user = userEvent.setup();
+        const onSave = vi.fn();
+        const onCancel = vi.fn();
+        const item = new Item(1, "hash", ItemType.Text, "text", 0, undefined, "", "", 1,
+            "", "", "", [], undefined, false, undefined, "Old note");
+        render(<FavoriteNoteDialog item={item} t={t} onCancel={onCancel} onSave={onSave} />);
+        const input = screen.getByRole("textbox", { name: "clipboard.noteDialogEditTitle" });
+        expect(input).toHaveValue("Old note");
+        await user.clear(input);
+        await user.type(input, "项目  备注{Enter}");
+        expect(onSave).toHaveBeenLastCalledWith("项目  备注");
+        await user.click(screen.getByRole("button", { name: "clipboard.noteClear" }));
+        expect(onSave).toHaveBeenLastCalledWith("");
+        await user.click(screen.getByRole("button", { name: "tabs.cancel" }));
+        expect(onCancel).toHaveBeenCalledOnce();
     });
 });

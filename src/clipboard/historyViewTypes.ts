@@ -8,6 +8,7 @@ export type HistoryRef = {
     id: number; hash: string; itemType: ItemType; time: number; label: number; tags: ItemTag[];
     appSource: string; appIconPath: string; titleColor: string;
     sourceMetadata?: SourceMetadata;
+    note?: string;
 };
 export type HistoryViewPage = {
     token: ViewToken; pageIndex: number; startIndex: number; items: HistoryRef[];

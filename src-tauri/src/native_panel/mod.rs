@@ -514,6 +514,8 @@ struct Request {
     #[serde(default)]
     favorite: bool,
     #[serde(default)]
+    note: String,
+    #[serde(default)]
     tag_id: i64,
     #[serde(default)]
     tag_ids: Vec<i64>,
@@ -873,6 +875,13 @@ async fn dispatch(app: &AppHandle, r: &Request, open: u64) -> Result<Value, Stri
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
+        "set-note" => {
+            let note = r.note.clone();
+            let saved = blocking(move || crate::set_item_note(hash, note)).await?;
+            app.emit("listen_new_clipboard", ())
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "note": saved }))
+        }
         "delete" => {
             let worker_app = app.clone();
             blocking(move || crate::delete_clipboard_item(worker_app, hash)).await?;
@@ -1228,6 +1237,7 @@ struct Card {
     time: u64,
     color: String,
     favorite: bool,
+    note: String,
     tags: Vec<clipboard::item::ItemTag>,
     asset_path: String,
     animation_path: String,
@@ -1368,6 +1378,7 @@ fn display_card(hash: &str, width: u32) -> Result<(Card, Option<clipboard::item:
         time: item.time,
         color: item.title_color,
         favorite: item.label & 1 != 0,
+        note: item.note,
         tags: item.tags,
         asset_path,
         animation_path,

@@ -297,6 +297,7 @@ fn record_from_capture(item: &Item, source: &str) -> QueueRecord {
             time: item.time,
             search_index: item.search_index,
             label: item.label,
+            note: item.note.clone(),
         },
         queued_at: now_ms(),
     }

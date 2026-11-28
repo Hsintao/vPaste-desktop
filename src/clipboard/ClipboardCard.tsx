@@ -194,6 +194,9 @@ const ClipboardCardComponent = forwardRef<HTMLDivElement, ClipboardCardProps>(fu
     const visualType = isSingleImageFileItem(item) ? ItemType.Image : item.getType();
     const nativeFileDrag = isNativeFileDragItem(item);
     const typeLabel = getTypeLabel(visualType, t);
+    const displayNote = item.getDisplayNote();
+    const headerTitle = displayNote || typeLabel;
+    const headerTitleTooltip = displayNote ? `${displayNote} (${typeLabel})` : undefined;
     const timestamp = formatRelativeTime(item.getTime(), t);
     const itemTagList = item.getTags();
     const [isGifFormat, setIsGifFormat] = useState(false);
@@ -548,7 +551,7 @@ const ClipboardCardComponent = forwardRef<HTMLDivElement, ClipboardCardProps>(fu
             >
                 <div className={classes(styles, "card-title-block")}>
                     <span className={classes(styles, "card-title-row")}>
-                        <span className={classes(styles, "card-title")}>{typeLabel}</span>
+                        <span className={classes(styles, "card-title")} title={headerTitleTooltip}>{headerTitle}</span>
                         {formatTags.map(tag => (
                             <span
                                 key={tag.key}

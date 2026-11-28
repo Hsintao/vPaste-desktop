@@ -50,6 +50,7 @@ pub(crate) struct HistoryRef {
     pub(crate) item_type: ItemType,
     pub(crate) time: u64,
     pub(crate) label: u64,
+    pub(crate) note: String,
     pub(crate) tags: Vec<ItemTag>,
     pub(crate) app_source: String,
     pub(crate) app_icon_path: String,
@@ -68,6 +69,7 @@ impl HistoryRef {
     fn bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.hash.capacity()
+            + self.note.capacity()
             + self.app_source.capacity()
             + self.app_icon_path.capacity()
             + self.source_metadata.bundle_id.capacity()

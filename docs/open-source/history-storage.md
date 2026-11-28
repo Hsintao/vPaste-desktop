@@ -14,8 +14,8 @@ do not scan history payloads at startup. Newer unknown markers are rejected.
 ## Acceptance criteria
 
 - A new installation creates the current tables and unique hash index.
-- Reopening a supported database preserves history, favorites, tags, queue
-  payloads, attachments, and its schema without rebuilding indexes.
+- Reopening a supported database preserves history, favorites, favorite notes,
+  tags, queue payloads, attachments, and its schema without rebuilding indexes.
 - Unsupported databases are rejected without repairing, deleting, or
   overwriting their records. Existing supported databases without a format
   marker are recognized before the current marker is recorded.
@@ -26,6 +26,12 @@ do not scan history payloads at startup. Newer unknown markers are rejected.
 - Historical converters and old-layout migration steps are not maintained
   or built for new releases. Existing Git history and release assets are
   unaffected.
+
+Favorite notes use an additive `clipboard.note TEXT NOT NULL DEFAULT ''` column.
+Existing supported databases gain the column during schema initialization without
+changing `user_version`, rebuilding indexes, or converting clipboard payloads.
+Notes are editable only for favorites and participate in search only while the
+record remains favorited; unfavoriting preserves the note for later reuse.
 
 Normal history transfers still merge records and tags, preserve external file
 paths, and relocate managed attachments. This compatibility cutoff does not

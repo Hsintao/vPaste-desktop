@@ -40,7 +40,7 @@ that tutorial state. The existing tutorial itself still requires WebView mode.
 | Use real history | Share the existing Rust database, history query service, thumbnails and original-format actions |
 | Isolate the two readers | One bounded query per owner, with separate request generations; opening/closing either owner preserves the other |
 | Recycle data and media | Viewport-sized AppKit items and card payloads, bounded metadata pages, 16 MiB/48-entry decoded-image cache, close-time cancellation and cleanup |
-| Make the experiment usable | Native search/IME, type/favorite filters, horizontal paging, image/GIF/rich-text cards, keyboard navigation and context actions |
+| Make the experiment usable | Native search/IME, type/favorite filters, favorite-note editing and search, horizontal paging, image/GIF/rich-text cards, keyboard navigation and context actions |
 | Hide scrollbars while preserving browsing | No horizontal/vertical scrollers; the dominant wheel axis browses the horizontal row, including mostly vertical trackpad input with X noise |
 | Match the current main panel position | Copy the live main NSWindow frame on the AppKit thread, including the screen bottom and horizontal bleed; fall back to full-screen bounds and shared Rust dimensions |
 | Match show/hide behavior | Use the shared 150/200 ms durations and easing values, pre-position content before ordering front, animate one glass/content layer, and finish immediately with Reduce Motion |

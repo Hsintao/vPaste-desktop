@@ -153,6 +153,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         ensure_clipboard_query_indexes(conn)?;
         crate::image_ocr::init_schema(conn)?;
         super::source_metadata::init_schema(conn)?;
+        init_note_column(conn)?;
         init_tab_order(conn)?;
         if version == 0 {
             conn.pragma_update(None, "user_version", HISTORY_SCHEMA_VERSION)?;
@@ -179,7 +180,8 @@ create table if not exists clipboard
     source_bundle_id text default '' not null,
     title_color     text,
     icon            text,
-    label           integer default 0 not null
+    label           integer default 0 not null,
+    note            text default '' not null
 )
     strict;
 
@@ -264,6 +266,19 @@ fn ensure_clipboard_query_indexes(conn: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS idx_clipboard_label_time_id ON clipboard(label, time DESC, id DESC);
          CREATE INDEX IF NOT EXISTS idx_clipboard_type_time_id ON clipboard(item_type, time DESC, id DESC);",
     )
+}
+
+// Additive user remark for favorited clipboard items; legacy databases gain
+// the column without changing HISTORY_SCHEMA_VERSION.
+fn init_note_column(conn: &Connection) -> Result<()> {
+    let columns = conn
+        .prepare("PRAGMA table_info(clipboard)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>>>()?;
+    if !columns.iter().any(|column| column == "note") {
+        conn.execute_batch("ALTER TABLE clipboard ADD COLUMN note TEXT NOT NULL DEFAULT ''")?;
+    }
+    Ok(())
 }
 
 // Order of the dynamic toolbar tabs (filter tabs and record tags) by tab id.
@@ -442,6 +457,38 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap()
+    }
+
+    #[test]
+    fn favorite_note_column_migrates_legacy_history_without_losing_records() {
+        let connection = Connection::open_in_memory().unwrap();
+        init_schema(&connection).unwrap();
+        connection
+            .execute_batch(
+                "ALTER TABLE clipboard DROP COLUMN note;
+                 INSERT INTO clipboard(hash,time,content,label) VALUES('kept',1,'body',1);",
+            )
+            .unwrap();
+        init_schema(&connection).unwrap();
+        init_schema(&connection).unwrap();
+        let saved: (String, i64, String) = connection
+            .query_row(
+                "SELECT content,label,note FROM clipboard WHERE hash='kept'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, ("body".into(), 1, String::new()));
+        connection
+            .execute("UPDATE clipboard SET note='收藏备注' WHERE hash='kept'", [])
+            .unwrap();
+        assert_eq!(
+            connection
+                .query_row("SELECT note FROM clipboard", [], |row| row
+                    .get::<_, String>(0))
+                .unwrap(),
+            "收藏备注"
+        );
     }
 
     #[test]

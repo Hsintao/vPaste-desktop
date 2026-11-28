@@ -33,8 +33,9 @@ export class Item {
     private readonly time: number;
     private readonly label: number;
     private readonly tags: ItemTag[];
+    private readonly note: string;
 
-    constructor(id: number, hash: string, type: ItemType, content: string, time: number, titleColor?: string, previewContent: string = "", textContent: string = "", label: number = 0, appSource: string = "", appIconPath: string = "", richHtml: string = "", tags: ItemTag[] = [], private readonly richRender?: RichRenderPayload, private readonly historyRecord = false, private readonly sourceMetadata?: SourceMetadata) {
+    constructor(id: number, hash: string, type: ItemType, content: string, time: number, titleColor?: string, previewContent: string = "", textContent: string = "", label: number = 0, appSource: string = "", appIconPath: string = "", richHtml: string = "", tags: ItemTag[] = [], private readonly richRender?: RichRenderPayload, private readonly historyRecord = false, private readonly sourceMetadata?: SourceMetadata, note: string = "") {
         this.id = id;
         this.hash = hash;
         this.type = type;
@@ -48,6 +49,7 @@ export class Item {
         this.titleColor = titleColor;
         this.label = label;
         this.tags = tags;
+        this.note = note;
     }
 
     getTitleColor() {
@@ -124,6 +126,14 @@ export class Item {
         return this.tags;
     }
 
+    getNote() {
+        return this.note;
+    }
+
+    getDisplayNote() {
+        return this.isFavorite() ? this.note.trim() : "";
+    }
+
     withTags(tags: ItemTag[]) {
         return new Item(
             this.id,
@@ -142,6 +152,29 @@ export class Item {
             this.richRender,
             this.historyRecord,
             this.sourceMetadata,
+            this.note,
+        );
+    }
+
+    withNote(note: string) {
+        return new Item(
+            this.id,
+            this.hash,
+            this.type,
+            this.content,
+            this.time,
+            this.titleColor,
+            this.previewContent,
+            this.textContent,
+            this.label,
+            this.appSource,
+            this.appIconPath,
+            this.richHtml,
+            this.tags,
+            this.richRender,
+            this.historyRecord,
+            this.sourceMetadata,
+            note,
         );
     }
 }

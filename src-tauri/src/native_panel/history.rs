@@ -1285,6 +1285,7 @@ mod tests {
             item_type: clipboard::item::ItemType::Text,
             time,
             label: 0,
+            note: String::new(),
             tags: vec![],
             app_source: String::new(),
             app_icon_path: String::new(),

@@ -567,6 +567,7 @@ mod tests {
             time: 1,
             search_index: 1,
             label: 0,
+            note: String::new(),
             tags: Vec::new(),
         }
     }

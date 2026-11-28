@@ -39,6 +39,7 @@ pub struct Item {
     pub time: u64,
     pub search_index: u8,
     pub label: u64,
+    pub note: String,
     pub tags: Vec<ItemTag>,
 }
 

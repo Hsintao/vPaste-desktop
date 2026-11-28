@@ -1,10 +1,20 @@
+import { useEffect, useId, useState } from "react";
+import Button from "@mui/material/Button";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
+import TextField from "@mui/material/TextField";
 import styles from "./Clipboard.module.css";
+import confirmStyles from "../ui/ConfirmDialog.module.css";
 import { classes } from "../ui/classNames";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { InlineMenuItem, InlineMenuSurface } from "../ui/InlineMenu";
 import { AnimatePresence } from "../ui/motion";
 import { Item, ItemTag } from "./Item";
 import { type CustomTab } from "./customTabs";
+
+const MAX_NOTE_LENGTH = 120;
 
 type TFunction = (key: string, params?: Record<string, string | number>) => string;
 
@@ -237,5 +247,96 @@ export function DeleteConfirmDialog({
             onCancel={onCancel}
             onConfirm={onConfirm}
         />
+    );
+}
+
+type FavoriteNoteDialogProps = {
+    item: Item;
+    t: TFunction;
+    saving?: boolean;
+    onCancel: () => void;
+    onSave: (note: string) => void | Promise<void>;
+};
+
+export function FavoriteNoteDialog({
+    item,
+    t,
+    saving = false,
+    onCancel,
+    onSave,
+}: FavoriteNoteDialogProps) {
+    const titleId = useId();
+    const initialNote = item.getNote();
+    const hasExistingNote = initialNote.trim().length > 0;
+    const [draft, setDraft] = useState(initialNote);
+
+    useEffect(() => {
+        setDraft(initialNote);
+    }, [item, initialNote]);
+
+    const submit = () => {
+        if (saving) return;
+        void onSave(draft);
+    };
+
+    return (
+        <Dialog
+            open
+            onClose={() => { if (!saving) onCancel(); }}
+            aria-labelledby={titleId}
+            maxWidth={false}
+            data-keyboard-passthrough="dialog"
+            BackdropProps={{ className: confirmStyles.backdrop }}
+            PaperProps={{
+                className: `${confirmStyles.paper} ${styles["note-dialog-paper"]}`,
+                role: "dialog",
+            }}
+        >
+            <DialogTitle id={titleId} className={confirmStyles.title}>
+                {hasExistingNote ? t("clipboard.noteDialogEditTitle") : t("clipboard.noteDialogAddTitle")}
+            </DialogTitle>
+            <DialogContent className={confirmStyles.content}>
+                <div className={styles["note-dialog-field-wrap"]}>
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        size="small"
+                        disabled={saving}
+                        value={draft}
+                        placeholder={t("clipboard.notePlaceholder")}
+                        helperText={`${draft.trim().length}/${MAX_NOTE_LENGTH}`}
+                        inputProps={{
+                            maxLength: MAX_NOTE_LENGTH,
+                            "aria-label": hasExistingNote
+                                ? t("clipboard.noteDialogEditTitle")
+                                : t("clipboard.noteDialogAddTitle"),
+                        }}
+                        onChange={event => setDraft(event.target.value)}
+                        onKeyDown={event => {
+                            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                event.preventDefault();
+                                submit();
+                            }
+                        }}
+                    />
+                </div>
+            </DialogContent>
+            <DialogActions className={confirmStyles.actions}>
+                {hasExistingNote && (
+                    <Button
+                        color="error"
+                        disabled={saving}
+                        onClick={() => void onSave("")}
+                    >
+                        {t("clipboard.noteClear")}
+                    </Button>
+                )}
+                <span className={styles["note-dialog-actions-spacer"]} />
+                <Button disabled={saving} onClick={onCancel}>{t("tabs.cancel")}</Button>
+                <Button variant="contained" disabled={saving} onClick={submit}>
+                    {t("tabs.save")}
+                </Button>
+            </DialogActions>
+        </Dialog>
     );
 }

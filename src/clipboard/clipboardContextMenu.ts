@@ -11,6 +11,7 @@ export type ClipboardContextMenuActions = {
     onCopyContainingFolder: (item: Item) => MenuAction;
     onCreateRecordTag: (item: Item) => MenuAction;
     onDelete: (item: Item) => MenuAction;
+    onEditNote?: (item: Item) => MenuAction;
     onEditText: (item: Item) => MenuAction;
     onViewImageText: (item: Item) => MenuAction;
     onExportImage: (item: Item) => MenuAction;
@@ -48,6 +49,13 @@ export function buildClipboardContextMenuOptions({
             action: () => actions.onToggleFavorite(item),
         },
     ];
+
+    if (item.isFavorite() && actions.onEditNote) {
+        options.push({
+            label: item.getNote().trim() ? t("menu.editNote") : t("menu.addNote"),
+            action: () => actions.onEditNote?.(item),
+        });
+    }
 
     if (isEditableTextItem(item)) {
         options.splice(1, 0, { label: t("menu.editText"), action: () => actions.onEditText(item) });

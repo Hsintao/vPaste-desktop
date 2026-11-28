@@ -14,7 +14,7 @@ The macOS implementation uses native platform APIs where required instead of for
 - Native menu bar menu for Show/Hide, Pause/Resume capture, Update and restart, Settings, and Quit.
 - `NSPasteboard` clipboard listener and restore for plain text, rich HTML/RTF, images/GIFs, colors, and Finder files/folders/multi-file items.
 - Source app attribution via `NSWorkspace` (with Universal Clipboard remote-item detection).
-- Image OCR (editable side-by-side and searchable in history), saved-text editing (`F2`), favorites, tags, custom filter tabs, paste queue, and native `NSDraggingSession` external drag.
+- Image OCR (editable side-by-side and searchable in history), saved-text editing (`F2`), favorites with searchable notes, tags, custom filter tabs, paste queue, and native `NSDraggingSession` external drag.
 - Active Space / fullscreen app support and Accessibility-guided automatic pasting (with manual `⌘ + V` fallback notice).
 - Developer ID signed and notarized DMG + `.app.tar.gz` updater releases, plus a separate sandboxed [Mac App Store build](../mac-app-store-build.md).
 

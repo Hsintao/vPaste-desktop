@@ -7257,6 +7257,11 @@ fn set_item_favorite(hash: String, favorite: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_item_note(hash: String, note: String) -> Result<String, String> {
+    clipboard::set_note(&hash, &note)
+}
+
+#[tauri::command]
 fn get_tab_order() -> Result<Vec<String>, String> {
     clipboard::db::read_tab_order(&clipboard::db::db()).map_err(|err| err.to_string())
 }
@@ -16340,6 +16345,7 @@ fn main() {
             check_paste_accessibility_permission,
             open_accessibility_settings,
             set_item_favorite,
+            set_item_note,
             get_tab_order,
             save_tab_order,
             reorder_tab,

@@ -1701,6 +1701,66 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     }
   }
 
+  private func editRecordNote(_ card: PanelCard) {
+    let hash = card.hash
+    guard card.favorite, !busyAction, hasCurrentResults, window.attachedSheet == nil else { return }
+    let existing = card.note.trimmingCharacters(in: .whitespacesAndNewlines)
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    alert.messageText = existing.isEmpty
+      ? local("Add Note", "添加备注")
+      : local("Edit Note", "编辑备注")
+    alert.informativeText = local(
+      "Note text is shown in the card's color bar. Leave blank to clear.",
+      "备注文字会显示在卡片颜色栏中，留空可清除备注。")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 268, height: 26))
+    field.stringValue = card.note
+    field.placeholderString = local("Enter note text…", "输入备注文字…")
+    field.usesSingleLineMode = true
+    field.cell?.isScrollable = true
+    field.cell?.wraps = false
+    field.formatter = PanelNoteLengthFormatter(maxLength: 120)
+    alert.accessoryView = field
+    alert.addButton(withTitle: local("Save", "保存")).keyEquivalent = "\r"
+    alert.addButton(withTitle: local("Cancel", "取消")).keyEquivalent = "\u{1b}"
+    if !existing.isEmpty {
+      let clear = alert.addButton(withTitle: local("Clear Note", "清除备注"))
+      clear.hasDestructiveAction = true
+      clear.keyEquivalent = ""
+    }
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, !self.closed, !self.hiding else { return }
+      guard self.hasCurrentResults, self.containsRecord(hash) else {
+        self.synchronizeHistoryIfNeeded()
+        self.focus()
+        return
+      }
+      if response == .alertFirstButtonReturn {
+        let nextNote = field.stringValue
+        let cleared = nextNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        self.menuRun(
+          "set-note", ["hash": hash, "note": nextNote],
+          success: cleared
+            ? self.local("Note cleared", "备注已清除")
+            : self.local("Note saved", "备注已保存"),
+          completed: { [weak self] in self?.focus() })
+      } else if response == .alertThirdButtonReturn {
+        self.menuRun(
+          "set-note", ["hash": hash, "note": ""],
+          success: self.local("Note cleared", "备注已清除"),
+          completed: { [weak self] in self?.focus() })
+      } else {
+        self.synchronizeHistoryIfNeeded()
+        self.focus()
+      }
+    }
+    DispatchQueue.main.async {
+      alert.window.makeFirstResponder(field)
+      field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+    }
+  }
+
   // MARK: Card context menu
 
   private var menuTags: PanelMenuTags = .loading
@@ -1960,6 +2020,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     case .viewImageText: menuRun("ocr", ["hash": hash], success: nil, reload: false)
     case .favorite(let favorite):
       menuRun("favorite", ["hash": hash, "favorite": favorite], success: nil)
+    case .editNote:
+      editRecordNote(card)
     case .pastePlainText:
       if !pasteQueue.active { perform("paste-plain", hash: hash) }
     case .delete: confirmDeleteRecord(hash)

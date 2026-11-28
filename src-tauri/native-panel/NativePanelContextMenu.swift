@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 enum PanelMenuAction: Equatable {
   case copyAndPaste, pastePlainText
-  case preview, editText, viewImageText, favorite(Bool), createTag, retryTags
+  case preview, editText, viewImageText, favorite(Bool), editNote, createTag, retryTags
   case assignTag(PanelTag), removeAllTags, removeTag(PanelTag)
   case exportImage, openFolder, copyFolder, copyColor(String), delete
 }
@@ -36,6 +36,8 @@ enum PanelContextMenu {
     "imageText": ("Recognize text in image", "识别图片文字"),
     "addFavorite": ("Add favorite", "收藏"),
     "removeFavorite": ("Remove favorite", "取消收藏"),
+    "addNote": ("Add note…", "添加备注…"),
+    "editNote": ("Edit note…", "编辑备注…"),
     "tags": ("Tags", "标签"),
     "createRecord": ("Create and assign tag…", "新建并添加标签…"),
     "tagsLoading": ("Loading tags… Reopen the menu.", "正在加载标签，请重新打开菜单。"),
@@ -131,6 +133,10 @@ enum PanelContextMenu {
     }
     options.append(PanelMenuOption(
       title: l(card.favorite ? "removeFavorite" : "addFavorite"), action: .favorite(!card.favorite)))
+    if card.favorite {
+      let hasNote = !card.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      options.append(PanelMenuOption(title: l(hasNote ? "editNote" : "addNote"), action: .editNote))
+    }
 
     let tagOptions: [PanelMenuOption]
     switch tags {
@@ -262,5 +268,22 @@ enum PanelMenuSheets {
   // Called only after a successful export, as the WebView does.
   static func rememberExportDirectory(of url: URL) {
     UserDefaults.standard.set(url.deletingLastPathComponent().path, forKey: exportDirectoryKey)
+  }
+}
+
+final class PanelNoteLengthFormatter: Formatter {
+  let maxLength: Int
+  init(maxLength: Int) { self.maxLength = maxLength; super.init() }
+  required init?(coder: NSCoder) { self.maxLength = 120; super.init(coder: coder) }
+  override func string(for obj: Any?) -> String? { obj as? String }
+  override func getObjectValue(_ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for string: String,
+    errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+    obj?.pointee = string as NSString
+    return true
+  }
+  override func isPartialStringValid(_ partialString: String,
+    newEditingString newString: AutoreleasingUnsafeMutablePointer<NSString?>?,
+    errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+    partialString.count <= maxLength
   }
 }
