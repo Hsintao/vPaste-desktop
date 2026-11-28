@@ -222,7 +222,7 @@ static LAST_FOCUSED_HWND_BEFORE_CLIPBOARD: AtomicU64 = AtomicU64::new(0);
 static LAST_FOREGROUND_APP_PID: Mutex<Option<i32>> = Mutex::new(None);
 #[cfg(test)]
 pub static TEST_APP_DATA_LOCK: Mutex<()> = Mutex::new(());
-const CLIPBOARD_WINDOW_HEIGHT: f64 = 302.0;
+const CLIPBOARD_WINDOW_HEIGHT: f64 = 324.0;
 const CLIPBOARD_WINDOW_SHADOW: bool = cfg!(target_os = "windows");
 const CLIPBOARD_SHOW_ANIMATION_MS: u64 = panel_animation::model::SHOW_DURATION_MS;
 const CLIPBOARD_HIDE_ANIMATION_MS: u64 = panel_animation::model::HIDE_DURATION_MS;
@@ -1330,10 +1330,10 @@ mod clipboard_monitor_selection_tests {
 
         assert_eq!(layout.x, 0.0);
         assert_eq!(layout.width, 2048.0);
-        assert_eq!(layout.target_y, 978.0);
+        assert_eq!(layout.target_y, 956.0);
         assert_eq!(layout.hidden_y, 1280.0);
         assert_eq!(layout.scale_factor, 1.25);
-        assert_eq!(clipboard_window_physical_size(layout), (2560, 378));
+        assert_eq!(clipboard_window_physical_size(layout), (2560, 405));
     }
 
     #[test]
@@ -15338,12 +15338,12 @@ mod ui_text_scale_regression_tests {
     fn enlarged_panel_has_room_for_the_original_css_height_and_padding() {
         let native_height = crate::ui_text_scale::clipboard_height(1.0, 1.25, 1200.0);
         let physical_height = native_height * 2.0;
-        assert_eq!(physical_height, 755.0);
+        assert_eq!(physical_height, 810.0);
         assert_eq!(
             physical_height / (2.0 * 1.25),
             super::CLIPBOARD_WINDOW_HEIGHT
         );
-        assert_eq!(2400.0 - physical_height, 1645.0);
+        assert_eq!(2400.0 - physical_height, 1590.0);
     }
 
     #[test]

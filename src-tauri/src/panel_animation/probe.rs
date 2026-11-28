@@ -118,7 +118,7 @@ async fn run(app: tauri::AppHandle) -> Result<Value, String> {
         if let Some(card) = dom.get("boxes").and_then(|b| b.get("clipboard-card")) {
             ok &= card["height"]
                 .as_f64()
-                .is_some_and(|height| (height - 230.0).abs() < 1.0);
+                .is_some_and(|height| (height - 262.0).abs() < 1.0);
             ok &= card["bottom"]
                 .as_f64()
                 .zip(dom["visualHeight"].as_f64())

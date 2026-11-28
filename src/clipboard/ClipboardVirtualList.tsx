@@ -78,7 +78,7 @@ export const ClipboardVirtualList = forwardRef<ClipboardVirtualListHandle, {
     const leases = useRef(new InteractionLeases());
     const [, invalidateLeases] = useState(0);
     const [geometry, setGeometry] = useState<ClipboardGeometry>({
-        scrollLeft: 0, viewportWidth: window.innerWidth, gridLeft: 24, cardWidth: 220, gap: 16,
+        scrollLeft: 0, viewportWidth: window.innerWidth, gridLeft: 10, cardWidth: 260, gap: 10,
     });
     const geometryRef = useRef(geometry);
     const itemsRef = useRef(items);
@@ -120,7 +120,7 @@ export const ClipboardVirtualList = forwardRef<ClipboardVirtualListHandle, {
         const gap = parseFloat(getComputedStyle(grid).columnGap);
         const next = {
             scrollLeft: container.scrollLeft, viewportWidth: container.clientWidth,
-            gridLeft, cardWidth: probe.offsetWidth, gap: Number.isFinite(gap) ? gap : 16,
+            gridLeft, cardWidth: probe.offsetWidth, gap: Number.isFinite(gap) ? gap : 10,
         };
         geometryRef.current = next;
         setGeometry(previous => {

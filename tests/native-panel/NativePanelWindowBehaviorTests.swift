@@ -333,4 +333,29 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
     XCTAssertEqual(root.frame.origin, .zero)
     surface.layer?.removeAllAnimations()
   }
+
+  func testPanelGeometryMatchesAlignedCardAndHeaderProportions() {
+    XCTAssertEqual(PanelStyle.headerHeight, 44)
+    XCTAssertEqual(PanelStyle.cardWidth, 260)
+    XCTAssertEqual(PanelStyle.cardHeight, 262)
+    XCTAssertEqual(PanelStyle.cardGap, 10)
+    XCTAssertEqual(PanelStyle.cardInset, 10)
+    XCTAssertEqual(PanelStyle.cardPadding, 9)
+    XCTAssertEqual(
+      PanelStyle.headerHeight + PanelStyle.cardPadding * 2 + PanelStyle.cardHeight,
+      324)
+
+    for scale: CGFloat in [0.8, 0.9, 1.0] {
+      let layout = PanelListLayout()
+      layout.cardWidth = PanelStyle.cardWidth * scale
+      layout.gap = PanelStyle.cardGap * scale
+      layout.inset = PanelStyle.cardInset * scale
+      layout.verticalInset = PanelStyle.cardPadding * scale
+      layout.maximumCardHeight = PanelStyle.cardHeight * scale
+      layout.viewportSize = NSSize(
+        width: 1440,
+        height: (324 - PanelStyle.headerHeight) * scale)
+      XCTAssertEqual(layout.cardHeight, PanelStyle.cardHeight * scale, accuracy: 0.001)
+    }
+  }
 }

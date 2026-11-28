@@ -105,7 +105,7 @@ fn native_webview_preserves_cards_quit_and_bounds_with_enlarged_text() {
                         .data_directory(data_dir.clone())
                         .visible(false).focused(false).skip_taskbar(true)
                         .decorations(false).resizable(false).shadow(crate::CLIPBOARD_WINDOW_SHADOW)
-                        .inner_size(500.0, 302.0)
+                        .inner_size(500.0, crate::CLIPBOARD_WINDOW_HEIGHT)
                         .on_document_title_changed(move |_, title| {
                             if let Some(json) = title.strip_prefix("scale-probe:") {
                                 if let Ok(value) = serde_json::from_str(json) { let _ = sender.send(value); }

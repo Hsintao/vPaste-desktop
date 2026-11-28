@@ -578,19 +578,19 @@ mod tests {
     fn automatic_sizes_use_logical_work_height_with_bounded_presets() {
         for (physical_height, dpi, taskbar, expected) in [
             (1080.0, 1.0, 48.0, PanelSize::Large),
-            (1080.0, 1.25, 48.0, PanelSize::Medium),
+            (1080.0, 1.25, 48.0, PanelSize::Small),
             (1080.0, 1.5, 48.0, PanelSize::Small),
-            (1440.0, 1.5, 48.0, PanelSize::Large),
+            (1440.0, 1.5, 48.0, PanelSize::Medium),
             (2160.0, 2.0, 48.0, PanelSize::Large),
-            (2160.0, 2.5, 48.0, PanelSize::Medium),
+            (2160.0, 2.5, 48.0, PanelSize::Small),
             (2160.0, 3.0, 48.0, PanelSize::Small),
         ] {
             assert_eq!(recommended_size(physical_height / dpi - taskbar), expected);
         }
-        assert_eq!(recommended_size(906.0), PanelSize::Large);
-        assert_eq!(recommended_size(905.9), PanelSize::Medium);
-        assert_eq!(recommended_size(815.4), PanelSize::Medium);
-        assert_eq!(recommended_size(815.3), PanelSize::Small);
+        assert_eq!(recommended_size(972.0), PanelSize::Large);
+        assert_eq!(recommended_size(971.9), PanelSize::Medium);
+        assert_eq!(recommended_size(874.8), PanelSize::Medium);
+        assert_eq!(recommended_size(874.7), PanelSize::Small);
         for unavailable in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(recommended_size(unavailable), PanelSize::Large);
         }

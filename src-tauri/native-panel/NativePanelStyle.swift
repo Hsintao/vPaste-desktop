@@ -93,12 +93,12 @@ class PanelCursorRegion: NSView {
 // PanelBackdrop tints Clear Liquid Glass; the toolbar uses a denser fill.
 @MainActor
 enum PanelStyle {
-  static let headerHeight: CGFloat = 48
-  static let cardWidth: CGFloat = 220
-  static let cardHeight: CGFloat = 230
-  static let cardGap: CGFloat = 16
-  static let cardInset: CGFloat = 24
-  static let cardPadding: CGFloat = 12
+  static let headerHeight: CGFloat = 44
+  static let cardWidth: CGFloat = 260
+  static let cardHeight: CGFloat = 262
+  static let cardGap: CGFloat = 10
+  static let cardInset: CGFloat = 10
+  static let cardPadding: CGFloat = 9
   static let cardRadius: CGFloat = 14
 
   static func dark(_ view: NSView) -> Bool {

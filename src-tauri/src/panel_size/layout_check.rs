@@ -116,7 +116,7 @@ async fn run(app: tauri::AppHandle) -> Result<Value, String> {
             && card["y"].as_f64().is_some_and(|top| top >= header + 8.0)
             && card["height"]
                 .as_f64()
-                .is_some_and(|height| (height - 230.0).abs() < 1.0)
+                .is_some_and(|height| (height - 262.0).abs() < 1.0)
     });
     Ok(json!({"ok":ok,"records":records}))
 }

@@ -147,11 +147,15 @@ private:
 
 constexpr wchar_t kWindowClass[] = L"VPasteWinUiExperimentWindow";
 constexpr int kWindowWidth = 980;
-constexpr double kPanelHeight = 302;
-constexpr double kHeaderHeight = 48;
+constexpr double kPanelHeight = 324;
+constexpr double kHeaderHeight = 44;
 constexpr double kHeaderInset = 28;
-constexpr double kCardWidth = 220;
-constexpr double kCardHeight = 230;
+constexpr double kCardWidth = 260;
+constexpr double kCardHeight = 262;
+constexpr double kCardGap = 10;
+constexpr double kCardHalfGap = kCardGap / 2;
+constexpr double kCardInset = 10;
+constexpr double kCardVerticalPadding = 9;
 constexpr double kCardRadius = 14;
 constexpr double kCardHeaderHeight = 48;
 constexpr DWORD kDockedWindowStyle = WS_POPUP | WS_THICKFRAME | WS_SYSMENU;
@@ -2552,7 +2556,7 @@ bool HandleMainKey(vpaste::winui::MainKeyInput input,
     case MainKeyAction::PreviousPage: {
         if (g_queueSelectionMode) return false;
         BindHistoryScroll();
-        const auto page = HistoryPageStep(g_panel.historyScroll ? g_panel.historyScroll.ViewportWidth() : kCardWidth, kCardWidth + 16);
+        const auto page = HistoryPageStep(g_panel.historyScroll ? g_panel.historyScroll.ViewportWidth() : kCardWidth, kCardWidth + kCardGap);
         const auto distance = result.action == MainKeyAction::FirstCard ? -static_cast<int>(g_hashes.size())
             : result.action == MainKeyAction::LastCard ? static_cast<int>(g_hashes.size())
             : result.action == MainKeyAction::NextPage ? page : -page;
@@ -4077,19 +4081,19 @@ void ApplyResponse(const std::string &bytes) {
             outline.CornerRadius(vpaste::winui::UniformRadius(kCardRadius + 4));
             // Keep the outside selection ring beside the rounded surface, not
             // inside its clipped content. The frame reserves a 4-DIP gutter.
-            outline.Margin(Thickness{4, 0, 4, 0});
+            outline.Margin(Thickness{kCardHalfGap - 4, 0, kCardHalfGap - 4, 0});
             outline.Visibility(Visibility::Collapsed);
 
             Border surface;
             surface.Width(kCardWidth);
             surface.Height(kCardHeight);
             surface.CornerRadius(vpaste::winui::UniformRadius(kCardRadius));
-            surface.Margin(Thickness{8, 4, 8, 4});
+            surface.Margin(Thickness{kCardHalfGap, 4, kCardHalfGap, 4});
             surface.Child(row);
             Grid cardFrame;
             // Virtualization and refresh must use the same fixed slot even
             // while rich/media details and the outside outline change.
-            cardFrame.Width(kCardWidth + 16);
+            cardFrame.Width(kCardWidth + kCardGap);
             cardFrame.Height(kCardHeight + 8);
             cardFrame.Children().Append(surface);
             cardFrame.Children().Append(outline);
@@ -5496,7 +5500,7 @@ HRESULT CreatePanel() noexcept {
             BindHistoryScroll(); PostMessageW(g_panel.window, kSyncHistoryViewport, 0, 0);
         });
         g_panel.history.IsTabStop(true);
-        g_panel.history.Padding(Thickness{16, 8, 16, 8});
+        g_panel.history.Padding(Thickness{kCardInset - kCardHalfGap, kCardVerticalPadding - 4, kCardInset - kCardHalfGap, kCardVerticalPadding - 4});
         g_panel.history.SelectionMode(ListViewSelectionMode::Single);
         // Cards already own the selection outline; the SDK checkbox gutter
         // would shift and crop the same card when queue selection is enabled.
@@ -5505,13 +5509,13 @@ HRESULT CreatePanel() noexcept {
         Style cardContainer{winrt::xaml_typename<ListViewItem>()};
         cardContainer.BasedOn(Application::Current().Resources().Lookup(winrt::box_value(L"VPaste.ClipboardItem")).as<Style>());
         cardContainer.Setters().Append(Setter{Control::PaddingProperty(), winrt::box_value(Thickness{0})});
-        cardContainer.Setters().Append(Setter{FrameworkElement::WidthProperty(), winrt::box_value(kCardWidth + 16)});
+        cardContainer.Setters().Append(Setter{FrameworkElement::WidthProperty(), winrt::box_value(kCardWidth + kCardGap)});
         cardContainer.Setters().Append(Setter{Control::CornerRadiusProperty(), winrt::box_value(vpaste::winui::UniformRadius(kCardRadius))});
         cardContainer.Setters().Append(Setter{UIElement::UseSystemFocusVisualsProperty(), winrt::box_value(false)});
         // The card has horizontal spacing inside its ListViewItem. Align the
         // native focus visual to the card, not to the outside of that gap.
         cardContainer.Setters().Append(Setter{FrameworkElement::FocusVisualMarginProperty(),
-            winrt::box_value(Thickness{8, 4, 8, 4})});
+            winrt::box_value(Thickness{kCardHalfGap, 4, kCardHalfGap, 4})});
         g_panel.history.ItemContainerStyle(cardContainer);
         // Focus events update only the outline. Reapplying control styles or
         // system-focus settings from them can recursively change focus.
@@ -6806,7 +6810,7 @@ winrt::fire_and_forget RunNativePresentationRegression(
                             g_panel.searchField.ActualWidth() >= 120 &&
                             filterPosition.X + g_panel.filterScroll.ActualWidth() <= commandPosition.X + 1 &&
                             commandPosition.X + g_panel.commands.ActualWidth() <= width - kHeaderInset + 1 &&
-                            g_panel.history.ActualHeight() >= kCardHeight + 24 &&
+                            g_panel.history.ActualHeight() >= kCardHeight + kCardVerticalPadding * 2 &&
                             g_panel.root.RowDefinitions().Size() == 2 &&
                             g_panel.root.RowDefinitions().GetAt(0).Height().Value == kHeaderHeight;
                         if (!fits) std::fprintf(stderr,
@@ -6836,8 +6840,8 @@ winrt::fire_and_forget RunNativePresentationRegression(
             card.dimensions.Text(L"1920 × 1080");
             card.dimensions.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
             // Measure the card independently of ListView's deferred realization.
-            card.surface.Measure({static_cast<float>(kCardWidth + 16), static_cast<float>(kCardHeight)});
-            card.surface.Arrange({0, 0, static_cast<float>(kCardWidth + 16), static_cast<float>(kCardHeight)});
+            card.surface.Measure({static_cast<float>(kCardWidth + kCardGap), static_cast<float>(kCardHeight)});
+            card.surface.Arrange({0, 0, static_cast<float>(kCardWidth + kCardGap), static_cast<float>(kCardHeight)});
             const auto dimensionsPosition = card.dimensions.TransformToVisual(card.surface).TransformPoint({0, 0});
             const auto timePosition = card.time.TransformToVisual(card.surface).TransformPoint({0, 0});
             const bool cardFits = card.dimensions.ActualHeight() > 0 &&
@@ -6879,7 +6883,7 @@ winrt::fire_and_forget RunNativePresentationRegression(
             winrt::check_hresult(vpaste_winui_set_layout(nullptr) == E_INVALIDARG ? S_OK : E_FAIL);
             for (const double dpi : {1.0, 1.5, 2.0}) {
                 const PanelLayout layout{static_cast<int>(-1920 * dpi), static_cast<int>(778 * dpi),
-                    static_cast<int>(1920 * dpi), static_cast<int>(302 * dpi), dpi, 1};
+                    static_cast<int>(1920 * dpi), static_cast<int>(kPanelHeight * dpi), dpi, 1};
                 winrt::check_hresult(vpaste_winui_set_layout(&layout));
                 checkDockedClient(layout);
             }
@@ -7923,7 +7927,7 @@ winrt::fire_and_forget RunNativePresentationRegression(
                 winrt::check_hresult(g_panel.history.SelectedIndex() == 0 && !g_historyView.restore &&
                     g_panel.historyScroll.BringIntoViewOnFocusChange() ? S_OK : E_FAIL);
                 HandleMainKey({.key=VK_NEXT});
-                winrt::check_hresult(g_panel.history.SelectedIndex() == HistoryPageStep(g_panel.historyScroll.ViewportWidth(), kCardWidth + 16) ? S_OK : E_FAIL);
+                winrt::check_hresult(g_panel.history.SelectedIndex() == HistoryPageStep(g_panel.historyScroll.ViewportWidth(), kCardWidth + kCardGap) ? S_OK : E_FAIL);
                 HandleMainKey({.key=VK_END}); co_await NextNativeFrame();
                 winrt::check_hresult(g_panel.history.SelectedIndex() == 35 ? S_OK : E_FAIL);
                 currentStage = 61;
@@ -12137,7 +12141,7 @@ winrt::fire_and_forget RunNativeShellRegression(
             }
             if (g_panel.historyScroll) {
                 HistoryViewportInput();
-                g_panel.historyScroll.ChangeView(winrt::box_value((cycle % 3) * (kCardWidth + 16) * 6).as<winrt::Windows::Foundation::IReference<double>>(),
+                g_panel.historyScroll.ChangeView(winrt::box_value((cycle % 3) * (kCardWidth + kCardGap) * 6).as<winrt::Windows::Foundation::IReference<double>>(),
                     nullptr, nullptr, true);
                 co_await NextNativeFrame();
             }
@@ -12155,15 +12159,15 @@ winrt::fire_and_forget RunNativeShellRegression(
                 // Recycled cached containers can remain loaded at WinUI's
                 // offscreen parking coordinates. Check the actual viewport.
                 if (bounds.X + bounds.Width <= 0 || bounds.X >= g_panel.history.ActualWidth()) continue;
-                if (std::abs(bounds.Width - (kCardWidth + 16)) >= 1)
+                if (std::abs(bounds.Width - (kCardWidth + kCardGap)) >= 1)
                     std::fprintf(stderr, "WinUI card width: cycle=%d index=%u width=%.1f\n", cycle, index, bounds.Width);
-                winrt::check_hresult(std::abs(bounds.Width - (kCardWidth + 16)) < 1 ? S_OK : E_FAIL);
+                winrt::check_hresult(std::abs(bounds.Width - (kCardWidth + kCardGap)) < 1 ? S_OK : E_FAIL);
                 if (previous) {
                     const auto left = previous.TransformToVisual(g_panel.history).TransformPoint({0, 0});
-                    if (std::abs(bounds.X - left.X - (kCardWidth + 16)) >= 1)
+                    if (std::abs(bounds.X - left.X - (kCardWidth + kCardGap)) >= 1)
                         std::fprintf(stderr, "WinUI card gap: cycle=%d index=%u left=%.1f previous=%.1f delta=%.1f\n",
                             cycle, index, bounds.X, left.X, bounds.X - left.X);
-                    winrt::check_hresult(std::abs(bounds.X - left.X - (kCardWidth + 16)) < 1 ? S_OK : E_FAIL);
+                    winrt::check_hresult(std::abs(bounds.X - left.X - (kCardWidth + kCardGap)) < 1 ? S_OK : E_FAIL);
                 }
                 previous = frame; ++realized;
             }

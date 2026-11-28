@@ -8,13 +8,13 @@ final class PanelListLayout: NSCollectionViewFlowLayout {
     scrollDirection = .horizontal
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-  var cardWidth: CGFloat = 220
-  var gap: CGFloat = 16
-  var inset: CGFloat = 16
+  var cardWidth: CGFloat = 260
+  var gap: CGFloat = 10
+  var inset: CGFloat = 10
   var itemCount = 0
-  var viewportSize = NSSize(width: 1, height: 240)
-  var verticalInset: CGFloat = 12
-  var maximumCardHeight: CGFloat = 230
+  var viewportSize = NSSize(width: 1, height: 280)
+  var verticalInset: CGFloat = 9
+  var maximumCardHeight: CGFloat = 262
   private var inserted = Set<IndexPath>()
   private var removed = Set<IndexPath>()
   var cardHeight: CGFloat {
@@ -934,7 +934,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     requestMenu?(convert(event.locationInWindow, from: nil))
   }
   // The WebView drag image is the whole card cloned and scaled to 60%
-  // (132x138 for a 220x230 card), without its selection outline.
+  // (156x157 for a 260x262 card), without its selection outline.
   func dragPreviewImage() -> NSImage? {
     guard bounds.width > 0, bounds.height > 0,
       let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
