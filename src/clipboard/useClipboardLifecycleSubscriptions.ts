@@ -23,6 +23,7 @@ export type PreviewNavigationPayload = {
 
 type ClipboardTauriEventHandlers = {
     onBehaviorConfigChanged: (config: ClipboardBehaviorConfig) => void;
+    onPanelOpacityChanged?: (opacity: number) => void;
     onClipboardChanged: () => void;
     onCaptureRejected?: () => void;
     onResourcesUpdated?: (payload: { epoch: number }) => void;
@@ -112,6 +113,12 @@ export function useClipboardLifecycleSubscriptions(
             "clipboard-behavior-config-changed",
             event => {
                 subscriptions.tauri.onBehaviorConfigChanged(event.payload);
+            },
+        );
+        const unlistenPanelOpacityChanged = listen<number>(
+            "clipboard-panel-opacity-changed",
+            event => {
+                subscriptions.tauri.onPanelOpacityChanged?.(event.payload);
             },
         );
         const unlistenTabOrder = listen<{ order: string[] }>("tab-order-changed", event => {
@@ -207,6 +214,10 @@ export function useClipboardLifecycleSubscriptions(
             removeTauriListener(
                 unlistenBehaviorConfigChanged,
                 "clipboard behavior config",
+            );
+            removeTauriListener(
+                unlistenPanelOpacityChanged,
+                "clipboard panel opacity",
             );
             window.removeEventListener(
                 "mousemove",

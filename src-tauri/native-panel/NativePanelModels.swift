@@ -21,6 +21,7 @@ struct PanelConfiguration: Decodable {
   let mousePasteMode: String
   let hoverPreviewEnabled: Bool
   let tabQuickSelectEnabled: Bool
+  var backgroundOpacity: Double? = nil
   let dockedFrame: PanelFrame?
   let panelHeight: Double
   let horizontalBleed: Double
@@ -29,6 +30,7 @@ struct PanelConfiguration: Decodable {
   let showCurve: [Double]
   let hideCurve: [Double]
   var chinese: Bool { language == "Chinese" || language.hasPrefix("zh") }
+  var resolvedBackgroundOpacity: Double { min(1, max(0, backgroundOpacity ?? 0.35)) }
 }
 // Queue selection carries metadata and hashes, never card/image payloads.
 struct PanelPasteQueueStatus: Decodable {

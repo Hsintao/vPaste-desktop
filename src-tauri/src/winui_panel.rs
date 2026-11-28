@@ -895,9 +895,13 @@ fn hide_on_ui_thread() -> Result<(), String> {
     check_hresult("hide", unsafe { (panel.hide)() })
 }
 
-fn apply_behavior() -> Result<(), String> {
-    let bytes = serde_json::to_vec(&behavior::from_config(&crate::config::get()))
-        .map_err(|error| error.to_string())?;
+pub(crate) fn apply_behavior() -> Result<(), String> {
+    let config = crate::config::get();
+    let bytes = serde_json::to_vec(&behavior::from_config_with_opacity(
+        &config,
+        crate::panel_opacity::current(),
+    ))
+    .map_err(|error| error.to_string())?;
     let panel = api()?;
     // SAFETY: synchronous send; the native handler consumes this buffer before
     // returning, so showing cannot overtake a queued preferences update.

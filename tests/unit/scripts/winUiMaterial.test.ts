@@ -43,4 +43,10 @@ describe("WinUI window material ownership", () => {
         const cleanup = panel.slice(panel.indexOf("// Release UI objects on their STA"), panel.indexOf("g_panel.search = nullptr"));
         expect(cleanup.includes(".SystemBackdrop(")).toBe(false);
     });
+
+    it("applies configurable background opacity to the dock canvas without dropping Acrylic or high-contrast", () => {
+        const panel = nativeFile("WinUiPanel.cpp");
+        expect(panel.includes("BackgroundTintColor(g_behavior.backgroundOpacity, dark)")).toBe(true);
+        expect(panel.includes('data.GetNamedNumber(L"backgroundOpacity", 35.0)')).toBe(true);
+    });
 });

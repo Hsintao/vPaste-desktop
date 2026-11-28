@@ -62,6 +62,8 @@ pub struct Config {
     // None follows the target screen; Some is a manual override, including Large.
     #[serde(default)]
     pub clipboard_panel_size: Option<crate::panel_size::PanelSize>,
+    #[serde(default = "default_panel_opacity")]
+    pub clipboard_panel_opacity: u8,
     #[serde(default)]
     pub hover_preview_enabled: bool,
     #[serde(default = "default_true")]
@@ -99,6 +101,7 @@ impl Default for Config {
             image_ocr_enabled: true,
             mouse_paste_mode: MousePasteMode::Single,
             clipboard_panel_size: None,
+            clipboard_panel_opacity: default_panel_opacity(),
             hover_preview_enabled: false,
             sensitive_content_protection: true,
             quick_input_enabled: true,
@@ -125,6 +128,10 @@ impl Config {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_panel_opacity() -> u8 {
+    crate::panel_opacity::DEFAULT_PANEL_OPACITY
 }
 
 fn default_theme_mode() -> String {

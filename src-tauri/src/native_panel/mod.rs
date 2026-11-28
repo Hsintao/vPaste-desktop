@@ -34,6 +34,7 @@ extern "C" {
     fn vpaste_native_panel_receive(response: *const u8, length: usize);
     fn vpaste_native_panel_close(animated: bool);
     fn vpaste_native_panel_activate(toggle: bool) -> bool;
+    fn vpaste_native_panel_set_background_opacity(opacity: f64);
     fn vpaste_native_panel_order_queue(
         window: *mut std::ffi::c_void,
         x: f64,
@@ -176,6 +177,15 @@ pub(crate) fn close_preview(app: &AppHandle) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
+pub(crate) fn set_background_opacity(app: &AppHandle, opacity: f64) -> Result<(), String> {
+    let clamped = opacity.clamp(0.0, 1.0);
+    app.run_on_main_thread(move || {
+        // SAFETY: AppKit thread; updates only the backdrop tint layer in place.
+        unsafe { vpaste_native_panel_set_background_opacity(clamped) };
+    })
+    .map_err(|error| error.to_string())
+}
+
 fn present(
     app: AppHandle,
     language: String,
@@ -193,7 +203,8 @@ fn present(
     history::watch(&app);
     app.clone()
         .run_on_main_thread(move || {
-            let preview = crate::panel_size::is_previewing();
+            let preview = crate::panel_size::is_previewing()
+                || crate::panel_opacity::is_previewing();
             // SAFETY: AppKit owns the controller. A normal wake focuses the
             // current surface; a shortcut toggles it. Size changes recreate it.
             if !preview
@@ -287,6 +298,7 @@ fn present(
                 "language": language,
                 "theme": theme,
                 "scale": scale,
+                "backgroundOpacity": crate::panel_opacity::fraction(),
                 "mousePasteMode": config.mouse_paste_mode,
                 "hoverPreviewEnabled": config.hover_preview_enabled,
                 "tabQuickSelectEnabled": config.tab_quick_select_enabled,
