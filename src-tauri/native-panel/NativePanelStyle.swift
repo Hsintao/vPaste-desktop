@@ -314,3 +314,164 @@ final class PanelEmptyState: NSView {
   }
   override var isFlipped: Bool { true }
 }
+
+// Official Lucide Icons (ISC License, https://lucide.dev):
+// file-text, image, link-2, folder, palette.
+enum PanelLucideIcon: String, Equatable, CaseIterable {
+  case text = "file-text"
+  case image = "image"
+  case link = "link-2"
+  case file = "folder"
+  case color = "palette"
+
+  private static let tutorialDefinitions: [(tabID: String, icon: PanelLucideIcon, legacyPrefixes: [String])] = [
+    ("tutorial-filter-text", .text, ["📝"]),
+    ("tutorial-filter-image", .image, ["🖼️", "🖼"]),
+    ("tutorial-filter-link", .link, ["🔗"]),
+    ("tutorial-filter-file", .file, ["📁"]),
+    ("tutorial-filter-color", .color, ["🎨"]),
+  ]
+
+  static func resolve(tabID: String, name: String) -> (icon: PanelLucideIcon?, title: String) {
+    guard let definition = tutorialDefinitions.first(where: { $0.tabID == tabID }) else {
+      return (nil, name)
+    }
+    if let legacy = definition.legacyPrefixes.first(where: { name.hasPrefix($0) }) {
+      let stripped = String(name.dropFirst(legacy.count)).drop(while: \.isWhitespace)
+      if !stripped.isEmpty {
+        return (definition.icon, String(stripped))
+      }
+      return (nil, name)
+    }
+    if startsWithCustomEmoji(name) {
+      return (nil, name)
+    }
+    return (definition.icon, name)
+  }
+
+  private static func startsWithCustomEmoji(_ value: String) -> Bool {
+    guard let first = value.first else { return false }
+    return first.unicodeScalars.contains { scalar in
+      scalar.properties.isEmojiPresentation || scalar.value == 0xFE0F
+    }
+  }
+
+  func image(pointSize: CGFloat = 15) -> NSImage {
+    let image = NSImage(size: NSSize(width: pointSize, height: pointSize), flipped: true) { rect in
+      self.draw(in: rect, color: .black)
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  func draw(in rect: NSRect, color: NSColor) {
+    guard let ctx = NSGraphicsContext.current?.cgContext, rect.width > 0, rect.height > 0 else { return }
+    ctx.saveGState()
+    ctx.translateBy(x: rect.minX, y: rect.minY)
+    ctx.scaleBy(x: rect.width / 24, y: rect.height / 24)
+    ctx.setStrokeColor(color.cgColor)
+    ctx.setFillColor(color.cgColor)
+    ctx.setLineWidth(1.9)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+
+    let strokePath = CGMutablePath()
+    var filledDots: [CGPoint] = []
+
+    switch self {
+    case .text:
+      // file-text: document outline with folded corner and 3 text lines.
+      strokePath.move(to: CGPoint(x: 15, y: 2))
+      strokePath.addArc(tangent1End: CGPoint(x: 4, y: 2), tangent2End: CGPoint(x: 4, y: 22), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 4, y: 22), tangent2End: CGPoint(x: 20, y: 22), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 20, y: 22), tangent2End: CGPoint(x: 20, y: 7), radius: 2)
+      strokePath.addLine(to: CGPoint(x: 20, y: 7))
+      strokePath.closeSubpath()
+
+      strokePath.move(to: CGPoint(x: 14, y: 2))
+      strokePath.addArc(tangent1End: CGPoint(x: 14, y: 8), tangent2End: CGPoint(x: 20, y: 8), radius: 2)
+      strokePath.addLine(to: CGPoint(x: 20, y: 8))
+
+      strokePath.move(to: CGPoint(x: 10, y: 9))
+      strokePath.addLine(to: CGPoint(x: 8, y: 9))
+      strokePath.move(to: CGPoint(x: 16, y: 13))
+      strokePath.addLine(to: CGPoint(x: 8, y: 13))
+      strokePath.move(to: CGPoint(x: 16, y: 17))
+      strokePath.addLine(to: CGPoint(x: 8, y: 17))
+
+    case .image:
+      // image: rounded frame, sun dot, and mountain horizon.
+      strokePath.addPath(CGPath(
+        roundedRect: CGRect(x: 3, y: 3, width: 18, height: 18),
+        cornerWidth: 2, cornerHeight: 2, transform: nil))
+      strokePath.addEllipse(in: CGRect(x: 7, y: 7, width: 4, height: 4))
+      strokePath.move(to: CGPoint(x: 21, y: 15))
+      strokePath.addArc(tangent1End: CGPoint(x: 16.5, y: 10.5), tangent2End: CGPoint(x: 6, y: 21), radius: 2)
+      strokePath.addLine(to: CGPoint(x: 6, y: 21))
+
+    case .link:
+      // link-2: left and right semicircles joined by center bar.
+      strokePath.move(to: CGPoint(x: 9, y: 17))
+      strokePath.addLine(to: CGPoint(x: 7, y: 17))
+      strokePath.addArc(center: CGPoint(x: 7, y: 12), radius: 5,
+        startAngle: .pi / 2, endAngle: 3 * .pi / 2, clockwise: false)
+      strokePath.addLine(to: CGPoint(x: 9, y: 7))
+
+      strokePath.move(to: CGPoint(x: 15, y: 7))
+      strokePath.addLine(to: CGPoint(x: 17, y: 7))
+      strokePath.addArc(center: CGPoint(x: 17, y: 12), radius: 5,
+        startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+      strokePath.addLine(to: CGPoint(x: 15, y: 17))
+
+      strokePath.move(to: CGPoint(x: 8, y: 12))
+      strokePath.addLine(to: CGPoint(x: 16, y: 12))
+
+    case .file:
+      // folder: rounded folder outline with angled top tab.
+      strokePath.move(to: CGPoint(x: 4, y: 20))
+      strokePath.addArc(tangent1End: CGPoint(x: 22, y: 20), tangent2End: CGPoint(x: 22, y: 6), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 22, y: 6), tangent2End: CGPoint(x: 11.02, y: 6), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 11.02, y: 6), tangent2End: CGPoint(x: 9.0, y: 3), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 9.0, y: 3), tangent2End: CGPoint(x: 2, y: 3), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 2, y: 3), tangent2End: CGPoint(x: 2, y: 20), radius: 2)
+      strokePath.addArc(tangent1End: CGPoint(x: 2, y: 20), tangent2End: CGPoint(x: 22, y: 20), radius: 2)
+      strokePath.closeSubpath()
+
+    case .color:
+      // palette: organic contour plus 4 paint dots.
+      strokePath.move(to: CGPoint(x: 12, y: 2))
+      strokePath.addCurve(to: CGPoint(x: 2, y: 12), control1: CGPoint(x: 6.5, y: 2), control2: CGPoint(x: 2, y: 6.5))
+      strokePath.addCurve(to: CGPoint(x: 12, y: 22), control1: CGPoint(x: 2, y: 17.5), control2: CGPoint(x: 6.5, y: 22))
+      strokePath.addCurve(to: CGPoint(x: 13.648, y: 20.312),
+        control1: CGPoint(x: 12.926, y: 22), control2: CGPoint(x: 13.648, y: 21.254))
+      strokePath.addCurve(to: CGPoint(x: 13.211, y: 19.187),
+        control1: CGPoint(x: 13.648, y: 19.875), control2: CGPoint(x: 13.468, y: 19.477))
+      strokePath.addCurve(to: CGPoint(x: 12.773, y: 18.062),
+        control1: CGPoint(x: 12.921, y: 18.898), control2: CGPoint(x: 12.773, y: 18.535))
+      strokePath.addArc(center: CGPoint(x: 14.441, y: 18.062), radius: 1.668,
+        startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
+      strokePath.addLine(to: CGPoint(x: 16.437, y: 16.394))
+      strokePath.addCurve(to: CGPoint(x: 21.992, y: 10.84),
+        control1: CGPoint(x: 19.488, y: 16.394), control2: CGPoint(x: 21.992, y: 13.891))
+      strokePath.addCurve(to: CGPoint(x: 12, y: 2),
+        control1: CGPoint(x: 21.65, y: 6.464), control2: CGPoint(x: 17.356, y: 2))
+      strokePath.closeSubpath()
+
+      filledDots = [
+        CGPoint(x: 13.5, y: 6.5),
+        CGPoint(x: 17.5, y: 10.5),
+        CGPoint(x: 8.5, y: 7.5),
+        CGPoint(x: 6.5, y: 12.5),
+      ]
+    }
+
+    ctx.addPath(strokePath)
+    ctx.strokePath()
+
+    for dot in filledDots {
+      ctx.fillEllipse(in: CGRect(x: dot.x - 1.1, y: dot.y - 1.1, width: 2.2, height: 2.2))
+    }
+    ctx.restoreGState()
+  }
+}

@@ -20,6 +20,73 @@ inline constexpr wchar_t MemoryOutlined[] = LR"(M15 9H9v6h6zm-2 4h-2v-2h2zm8-2V9
 inline constexpr wchar_t DashboardCustomizeOutlined[] = LR"(M3 11h8V3H3zm2-6h4v4H5zm8-2v8h8V3zm6 6h-4V5h4zM3 21h8v-8H3zm2-6h4v4H5zm13-2h-2v3h-3v2h3v3h2v-3h3v-2h-3z)";
 inline constexpr wchar_t DarkModeRounded[] = LR"(M11.01 3.05C6.51 3.54 3 7.36 3 12c0 4.97 4.03 9 9 9 4.63 0 8.45-3.5 8.95-8 .09-.79-.78-1.42-1.54-.95-.84.54-1.84.85-2.91.85-2.98 0-5.4-2.42-5.4-5.4 0-1.06.31-2.06.84-2.89.45-.67-.04-1.63-.93-1.56)";
 inline constexpr wchar_t LightModeRounded[] = LR"(M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5M2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1m18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1M11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1m0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1M5.99 4.58c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41zm12.37 12.37c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0 .39-.39.39-1.03 0-1.41zm1.06-10.96c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0zM7.05 18.36c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0z)";
+// Official Lucide Icons (ISC License, https://lucide.dev) expanded from 1.9px
+// round strokes into 24-unit F1 nonzero fill contours for WinUI PathIcon.
+inline constexpr wchar_t LucideFileText[] = LR"(M15 1.05 L6 1.05 C4.37 1.05 3.05 2.37 3.05 4 L3.05 20 C3.05 21.63 4.37 22.95 6 22.95 L18 22.95 C19.63 22.95 20.95 21.63 20.95 20 L20.95 7 C20.95 6.75 20.85 6.51 20.67 6.33 L15.67 1.33 C15.49 1.15 15.25 1.05 15 1.05 Z M15 2.95 L14.33 2.67 L19.33 7.67 L19.05 7 L19.05 20 C19.05 20.58 18.58 21.05 18 21.05 L6 21.05 C5.42 21.05 4.95 20.58 4.95 20 L4.95 4 C4.95 3.42 5.42 2.95 6 2.95 L15 2.95 Z M13.05 2 L13.05 6 C13.05 7.63 14.37 8.95 16 8.95 L20 8.95 C20.52 8.95 20.95 8.52 20.95 8 C20.95 7.48 20.52 7.05 20 7.05 L16 7.05 C15.42 7.05 14.95 6.58 14.95 6 L14.95 2 C14.95 1.48 14.52 1.05 14 1.05 C13.48 1.05 13.05 1.48 13.05 2 Z M10 8.05 L8 8.05 C7.48 8.05 7.05 8.48 7.05 9 C7.05 9.52 7.48 9.95 8 9.95 L10 9.95 C10.52 9.95 10.95 9.52 10.95 9 C10.95 8.48 10.52 8.05 10 8.05 Z M16 12.05 L8 12.05 C7.48 12.05 7.05 12.48 7.05 13 C7.05 13.52 7.48 13.95 8 13.95 L16 13.95 C16.52 13.95 16.95 13.52 16.95 13 C16.95 12.48 16.52 12.05 16 12.05 Z M16 16.05 L8 16.05 C7.48 16.05 7.05 16.48 7.05 17 C7.05 17.52 7.48 17.95 8 17.95 L16 17.95 C16.52 17.95 16.95 17.52 16.95 17 C16.95 16.48 16.52 16.05 16 16.05 Z)";
+inline constexpr wchar_t LucideImage[] = LR"(M20.05 12 L20.05 19 C20.05 19.58 19.58 20.05 19 20.05 L5 20.05 C4.42 20.05 3.95 19.58 3.95 19 L3.95 5 C3.95 4.42 4.42 3.95 5 3.95 L19 3.95 C19.58 3.95 20.05 4.42 20.05 5 L20.05 12 Z M21.95 12 L21.95 5 C21.95 3.37 20.63 2.05 19 2.05 L5 2.05 C3.37 2.05 2.05 3.37 2.05 5 L2.05 19 C2.05 20.63 3.37 21.95 5 21.95 L19 21.95 C20.63 21.95 21.95 20.63 21.95 19 L21.95 12 Z M10.05 9 C10.05 9.58 9.58 10.05 9 10.05 C8.42 10.05 7.95 9.58 7.95 9 C7.95 8.42 8.42 7.95 9 7.95 C9.58 7.95 10.05 8.42 10.05 9 Z M11.95 9 C11.95 7.37 10.63 6.05 9 6.05 C7.37 6.05 6.05 7.37 6.05 9 C6.05 10.63 7.37 11.95 9 11.95 C10.63 11.95 11.95 10.63 11.95 9 Z M21.67 14.33 L18.59 11.24 C17.43 10.09 15.57 10.09 14.41 11.24 L5.33 20.33 C4.96 20.7 4.96 21.3 5.33 21.67 C5.7 22.04 6.3 22.04 6.67 21.67 L15.76 12.59 C16.17 12.18 16.83 12.18 17.24 12.59 L20.33 15.67 C20.7 16.04 21.3 16.04 21.67 15.67 C22.04 15.3 22.04 14.7 21.67 14.33 Z)";
+inline constexpr wchar_t LucideLink2[] = LR"(M9 16.05 L7 16.05 C4.76 16.05 2.95 14.24 2.95 12 C2.95 9.76 4.76 7.95 7 7.95 L9 7.95 C9.52 7.95 9.95 7.52 9.95 7 C9.95 6.48 9.52 6.05 9 6.05 L7 6.05 C3.71 6.05 1.05 8.71 1.05 12 C1.05 15.29 3.71 17.95 7 17.95 L9 17.95 C9.52 17.95 9.95 17.52 9.95 17 C9.95 16.48 9.52 16.05 9 16.05 Z M15 7.95 L17 7.95 C19.24 7.95 21.05 9.76 21.05 12 C21.05 14.24 19.24 16.05 17 16.05 L15 16.05 C14.48 16.05 14.05 16.48 14.05 17 C14.05 17.52 14.48 17.95 15 17.95 L17 17.95 C20.29 17.95 22.95 15.29 22.95 12 C22.95 8.71 20.29 6.05 17 6.05 L15 6.05 C14.48 6.05 14.05 6.48 14.05 7 C14.05 7.52 14.48 7.95 15 7.95 Z M8 12.95 L16 12.95 C16.52 12.95 16.95 12.52 16.95 12 C16.95 11.48 16.52 11.05 16 11.05 L8 11.05 C7.48 11.05 7.05 11.48 7.05 12 C7.05 12.52 7.48 12.95 8 12.95 Z)";
+inline constexpr wchar_t LucideFolder[] = LR"(M4 20.95 L20 20.95 C21.63 20.95 22.95 19.63 22.95 18 L22.95 8 C22.95 6.37 21.63 5.05 20 5.05 L12.08 5.05 C11.74 5.05 11.41 4.88 11.21 4.59 L10.38 3.35 C9.83 2.54 8.92 2.05 7.94 2.05 L4 2.05 C2.37 2.05 1.05 3.37 1.05 5 L1.05 18 C1.05 19.63 2.37 20.95 4 20.95 Z M4 19.05 C3.42 19.05 2.95 18.58 2.95 18 L2.95 5 C2.95 4.42 3.42 3.95 4 3.95 L7.94 3.95 C8.28 3.95 8.61 4.12 8.81 4.41 L9.64 5.65 C10.19 6.46 11.1 6.95 12.08 6.95 L20 6.95 C20.58 6.95 21.05 7.42 21.05 8 L21.05 18 C21.05 18.58 20.58 19.05 20 19.05 L4 19.05 Z)";
+inline constexpr wchar_t LucidePalette[] = LR"(M12 1.05 C5.98 1.05 1.05 5.98 1.05 12 C1.05 18.02 5.98 22.95 12 22.95 C13.45 22.95 14.6 21.78 14.6 20.31 C14.6 19.66 14.35 19.03 13.92 18.56 C13.77 18.4 13.72 18.28 13.72 18.06 C13.72 17.67 14.04 17.34 14.44 17.34 L16.44 17.34 C20.01 17.34 22.94 14.42 22.94 10.84 C22.54 5.65 17.6 1.05 12 1.05 Z M12 2.95 C16.61 2.95 20.72 6.78 21.04 10.91 C21.04 13.37 18.96 15.44 16.44 15.44 L14.44 15.44 C13 15.44 11.82 16.62 11.82 18.06 C11.82 18.78 12.06 19.38 12.54 19.86 C12.62 19.96 12.7 20.14 12.7 20.31 C12.7 20.74 12.39 21.05 12 21.05 C7.02 21.05 2.95 16.98 2.95 12 C2.95 7.02 7.02 2.95 12 2.95 Z M14.6 6.5 C14.6 7.11 14.11 7.6 13.5 7.6 C12.89 7.6 12.4 7.11 12.4 6.5 C12.4 5.89 12.89 5.4 13.5 5.4 C14.11 5.4 14.6 5.89 14.6 6.5 Z M18.6 10.5 C18.6 11.11 18.11 11.6 17.5 11.6 C16.89 11.6 16.4 11.11 16.4 10.5 C16.4 9.89 16.89 9.4 17.5 9.4 C18.11 9.4 18.6 9.89 18.6 10.5 Z M9.6 7.5 C9.6 8.11 9.11 8.6 8.5 8.6 C7.89 8.6 7.4 8.11 7.4 7.5 C7.4 6.89 7.89 6.4 8.5 6.4 C9.11 6.4 9.6 6.89 9.6 7.5 Z M7.6 12.5 C7.6 13.11 7.11 13.6 6.5 13.6 C5.89 13.6 5.4 13.11 5.4 12.5 C5.4 11.89 5.89 11.4 6.5 11.4 C7.11 11.4 7.6 11.89 7.6 12.5 Z)";
+}
+
+struct TutorialTabPresentation {
+    const wchar_t *iconPath = nullptr;
+    std::wstring label;
+};
+
+inline const wchar_t *TutorialFilterLucidePath(std::wstring_view id) noexcept {
+    if (id == L"text" || id == L"tutorial-filter-text") return HeaderArtwork::LucideFileText;
+    if (id == L"image" || id == L"tutorial-filter-image") return HeaderArtwork::LucideImage;
+    if (id == L"link" || id == L"tutorial-filter-link") return HeaderArtwork::LucideLink2;
+    if (id == L"file" || id == L"tutorial-filter-file") return HeaderArtwork::LucideFolder;
+    if (id == L"color" || id == L"tutorial-filter-color") return HeaderArtwork::LucidePalette;
+    return nullptr;
+}
+
+// Mirrors resolveTutorialTabPresentation (TS) and PanelLucideIcon.resolve (Swift):
+// upgrades legacy emoji-prefixed tutorial tabs to Lucide icons while preserving
+// any custom emoji the user explicitly picked.
+inline TutorialTabPresentation ResolveTutorialTabPresentation(
+    std::wstring_view tabId, std::wstring_view name, std::wstring_view selectedEmoji = {}) {
+    const wchar_t *iconPath = nullptr;
+    std::wstring_view legacyPrefix;
+    std::wstring_view bareLegacyPrefix;
+    if (tabId == L"tutorial-filter-text") {
+        iconPath = HeaderArtwork::LucideFileText;
+        legacyPrefix = L"\U0001F4DD";
+    } else if (tabId == L"tutorial-filter-image") {
+        iconPath = HeaderArtwork::LucideImage;
+        legacyPrefix = L"\U0001F5BC\uFE0F";
+        bareLegacyPrefix = L"\U0001F5BC";
+    } else if (tabId == L"tutorial-filter-link") {
+        iconPath = HeaderArtwork::LucideLink2;
+        legacyPrefix = L"\U0001F517";
+    } else if (tabId == L"tutorial-filter-file") {
+        iconPath = HeaderArtwork::LucideFolder;
+        legacyPrefix = L"\U0001F4C1";
+    } else if (tabId == L"tutorial-filter-color") {
+        iconPath = HeaderArtwork::LucidePalette;
+        legacyPrefix = L"\U0001F3A8";
+    } else {
+        return {nullptr, std::wstring{name}};
+    }
+
+    std::wstring_view matched;
+    if (!legacyPrefix.empty() && name.starts_with(legacyPrefix)) matched = legacyPrefix;
+    else if (!bareLegacyPrefix.empty() && name.starts_with(bareLegacyPrefix)) matched = bareLegacyPrefix;
+    if (!matched.empty()) {
+        const auto whitespace = [](wchar_t c) {
+            return (c >= 0x09 && c <= 0x0D) || c == 0x20 || c == 0xA0 || c == 0x1680 ||
+                (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 ||
+                c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
+        };
+        std::size_t offset = matched.size();
+        while (offset < name.size() && whitespace(name[offset])) ++offset;
+        if (offset < name.size()) return {iconPath, std::wstring{name.substr(offset)}};
+        return {nullptr, std::wstring{name}};
+    }
+    if (!selectedEmoji.empty()) return {nullptr, std::wstring{name}};
+    return {iconPath, std::wstring{name}};
 }
 
 // 24 单位 SVG 画布的光学对齐与缩放参数，确保与槽位大小解耦且不发生裁剪。

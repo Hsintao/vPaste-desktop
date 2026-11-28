@@ -112,11 +112,13 @@ struct PanelFilterChoice: Equatable {
   let title: String
   let emoji: String
   let symbol: String
-  // Fixed tabs carry a symbol. Dynamic tabs show their stored name, which
-  // already includes any emoji prefix; `record` marks a record tag.
+  // Fixed tabs carry a symbol. Tutorial filter tabs carry a Lucide vector icon;
+  // other dynamic tabs show their stored name, and `record` marks a record tag.
+  var lucideIcon: PanelLucideIcon? = nil
   var record = false
   var id = ""
   var isFixed: Bool { !symbol.isEmpty }
+  var hasLeadingIcon: Bool { isFixed || lucideIcon != nil }
   var label: String { emoji.isEmpty ? title : "\(emoji) \(title)" }
   // Only the macOS 11 button strip retains WebView-compatible sizing.
   func width(scale: CGFloat, selected: Bool = false) -> CGFloat {
@@ -124,8 +126,8 @@ struct PanelFilterChoice: Equatable {
       .font: PanelToolbarTypography.tabFont(scale: scale, selected: selected)
     ]).width
     // Fixed tabs include the 17px icon, 5px gap and asymmetric 10/23px padding.
-    // Dynamic tabs render the same single label as the WebView.
-    let extra: CGFloat = (isFixed ? 55 : 20) * scale
+    // Lucide-backed tutorial tabs include the 17px icon, 5px gap and 10/10px padding.
+    let extra: CGFloat = (isFixed ? 55 : lucideIcon != nil ? 42 : 20) * scale
     // .tab-item.record has a 74px minimum width in the WebView.
     let minimum: CGFloat = isFixed ? 78 : record ? 74 : 58
     return min(128 * scale, max(minimum * scale, text + extra))
@@ -222,8 +224,13 @@ final class PanelToolbarState: ObservableObject {
   func addTab() { if interactive { onAddTab?() } }
   func setTabs(_ tabs: [PanelTab]) {
     let id = choices.indices.contains(selected) ? choices[selected].id : ""
-    let next = fixedChoices + tabs.map {
-      PanelFilterChoice(title: $0.name, emoji: "", symbol: "", record: $0.record, id: $0.id)
+    let next = fixedChoices + tabs.map { tab in
+      let resolved = tab.record
+        ? (icon: nil as PanelLucideIcon?, title: tab.name)
+        : PanelLucideIcon.resolve(tabID: tab.id, name: tab.name)
+      return PanelFilterChoice(
+        title: resolved.title, emoji: "", symbol: "", lucideIcon: resolved.icon,
+        record: tab.record, id: tab.id)
     }
     cancelTabDrag?(next != choices)
     dragging(nil)
@@ -633,6 +640,14 @@ final class PanelFilterControl: NSView {
       let button = PanelFilterButton(frame: .zero)
       button.title = choice.label
       button.toolTip = choice.title
+      if let lucideIcon = choice.lucideIcon {
+        button.image = lucideIcon.image(pointSize: 15)
+        button.imagePosition = .imageLeading
+        button.imageHugsTitle = true
+      } else {
+        button.image = nil
+        button.imagePosition = .noImage
+      }
       button.controlSize = .large
       button.bezelStyle = .rounded
       #if VPASTE_LIQUID_GLASS_SDK

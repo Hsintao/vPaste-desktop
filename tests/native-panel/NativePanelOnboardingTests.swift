@@ -62,6 +62,14 @@ final class NativePanelOnboardingTests: XCTestCase {
     XCTAssertEqual(rightEn.shortcut, "Right ⌘ ×2")
   }
 
+  func testFilterLabelsAndLucideIconsStayClean() {
+    let zh = PanelOnboardingModel(state: state(step: 2), chinese: true, scale: 1)
+    let en = PanelOnboardingModel(state: state(step: 2), chinese: false, scale: 1)
+    XCTAssertEqual((0..<5).map(zh.filterTitle), ["文本", "图片", "链接", "文件", "颜色"])
+    XCTAssertEqual((0..<5).map(en.filterTitle), ["Text", "Image", "Link", "File", "Color"])
+    XCTAssertEqual((0..<5).map(zh.filterIcon), [.text, .image, .link, .file, .color])
+  }
+
   private func state(step: Int, revision: UInt64 = 1, shortcut: String = "Alt+V") -> PanelOnboardingState {
     PanelOnboardingState(id: 7, revision: revision, step: step,
       filters: [true, true, true, true, false], shortcut: shortcut, assets: [:],

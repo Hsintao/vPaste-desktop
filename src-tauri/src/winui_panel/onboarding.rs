@@ -13,7 +13,6 @@ static GUIDE: Mutex<Option<Guide>> = Mutex::new(None);
 struct Filter {
     id: &'static str,
     item_type: &'static str,
-    emoji: &'static str,
     zh: &'static str,
     en: &'static str,
 }
@@ -24,35 +23,30 @@ const FILTERS: [Filter; 5] = [
     Filter {
         id: "text",
         item_type: "Text",
-        emoji: "📝",
         zh: "文本",
         en: "Text",
     },
     Filter {
         id: "image",
         item_type: "Image",
-        emoji: "🖼️",
         zh: "图片",
         en: "Image",
     },
     Filter {
         id: "link",
         item_type: "Link",
-        emoji: "🔗",
         zh: "链接",
         en: "Link",
     },
     Filter {
         id: "file",
         item_type: "File",
-        emoji: "📁",
         zh: "文件",
         en: "File",
     },
     Filter {
         id: "color",
         item_type: "Color",
-        emoji: "🎨",
         zh: "颜色",
         en: "Color",
     },
@@ -74,7 +68,7 @@ impl Filter {
     }
 
     fn name(&self, english: bool) -> String {
-        format!("{} {}", self.emoji, if english { self.en } else { self.zh })
+        if english { self.en } else { self.zh }.into()
     }
 
     fn apply(&self, tabs: &mut Vec<Value>, enabled: bool, english: bool) {
@@ -494,7 +488,7 @@ mod tests {
         FILTERS[1].apply(&mut tabs, false, false);
         assert_eq!(tabs.len(), 2);
         assert_eq!(tabs[0], custom);
-        assert_eq!(tabs[1]["name"], "🎨 颜色");
+        assert_eq!(tabs[1]["name"], "颜色");
         assert_eq!(
             tabs[1]["filter"],
             json!({"itemType":"Color","appSource":"","appSources":[],
@@ -519,7 +513,7 @@ mod tests {
         assert!(guide.set_language(true));
         let updated = guide.state(None);
         assert_eq!(updated["english"], true);
-        assert_eq!(updated["filters"][0]["name"], "📝 Text");
+        assert_eq!(updated["filters"][0]["name"], "Text");
         assert!(!guide.set_language(true));
     }
 }

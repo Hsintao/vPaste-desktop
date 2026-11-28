@@ -93,6 +93,7 @@ final class PanelTabButton: PanelPointerButton {
   var scale: CGFloat = 1
   var emoji = ""
   var symbol = ""
+  var lucideIcon: PanelLucideIcon?
   private let hintBadge = PanelShortcutHintBadge()
   var quickInputHint: String? {
     didSet {
@@ -132,7 +133,7 @@ final class PanelTabButton: PanelPointerButton {
     else { super.mouseDown(with: event) }
   }
   var preferredWidth: CGFloat {
-    PanelFilterChoice(title: title, emoji: emoji, symbol: symbol)
+    PanelFilterChoice(title: title, emoji: emoji, symbol: symbol, lucideIcon: lucideIcon)
       .width(scale: scale, selected: selected)
   }
   override func updateTrackingAreas() {
@@ -160,13 +161,16 @@ final class PanelTabButton: PanelPointerButton {
     let color = selected ? PanelStyle.accent(self) : PanelStyle.secondary(self)
     let font = PanelToolbarTypography.tabFont(scale: scale, selected: selected)
     let label = emoji.isEmpty ? title : "\(emoji) \(title)"
+    let hasVectorIcon = lucideIcon != nil || (emoji.isEmpty && !symbol.isEmpty)
     let titleSize = (label as NSString).size(withAttributes: [.font: font])
-    let total = titleSize.width + (emoji.isEmpty ? 22 * scale : 0)
-    let padding = (emoji.isEmpty ? 33 : 20) * scale
+    let total = titleSize.width + (hasVectorIcon ? 22 * scale : 0)
+    let padding = (emoji.isEmpty && !symbol.isEmpty ? 33 : 20) * scale
     let left = 10 * scale + max(0, (bounds.width - padding - total) / 2)
     let iconRect = NSRect(
       x: left, y: (bounds.height - 17 * scale) / 2, width: 17 * scale, height: 17 * scale)
-    if emoji.isEmpty && symbol == "grid" {
+    if let lucideIcon {
+      lucideIcon.draw(in: iconRect.insetBy(dx: 1 * scale, dy: 1 * scale), color: color)
+    } else if emoji.isEmpty && symbol == "grid" {
       color.setFill()
       for row in 0..<3 {
         for col in 0..<3 {
@@ -176,13 +180,13 @@ final class PanelTabButton: PanelPointerButton {
           ).fill()
         }
       }
-    } else if emoji.isEmpty {
+    } else if emoji.isEmpty && !symbol.isEmpty {
       ("☆" as NSString).draw(
         in: iconRect.insetBy(dx: -2 * scale, dy: -2 * scale),
         withAttributes: [.font: NSFont.systemFont(ofSize: 17 * scale), .foregroundColor: color])
     }
     (label as NSString).draw(
-      at: NSPoint(x: left + (emoji.isEmpty ? 22 * scale : 0), y: (bounds.height - titleSize.height) / 2),
+      at: NSPoint(x: left + (hasVectorIcon ? 22 * scale : 0), y: (bounds.height - titleSize.height) / 2),
       withAttributes: [.font: font, .foregroundColor: color])
     if selected {
       color.setFill()
@@ -309,10 +313,11 @@ final class PanelLegacyToolbar: NSView {
     settingsButton = icon("gearshape", local("Settings", "设置"), #selector(settings))
     setSelection(0)
   }
-  private func addTab(_ title: String, symbol: String = "", id: String = "") {
+  private func addTab(_ title: String, symbol: String = "", lucideIcon: PanelLucideIcon? = nil, id: String = "") {
     let button = PanelTabButton()
     button.title = title
     button.symbol = symbol
+    button.lucideIcon = lucideIcon
     button.tabID = id
     button.scale = scale
     button.tag = tabs.count
@@ -336,7 +341,12 @@ final class PanelLegacyToolbar: NSView {
     tabStrip.cancelInteraction(replacingTabs: true)
     for button in tabs.dropFirst(PanelFilterQuery.fixed) { button.removeFromSuperview() }
     tabs.removeSubrange(min(PanelFilterQuery.fixed, tabs.count)...)
-    for tab in dynamic { addTab(tab.name, id: tab.id) }
+    for tab in dynamic {
+      let resolved = tab.record
+        ? (icon: nil as PanelLucideIcon?, title: tab.name)
+        : PanelLucideIcon.resolve(tabID: tab.id, name: tab.name)
+      addTab(resolved.title, lucideIcon: resolved.icon, id: tab.id)
+    }
     setSelection(fixedSelection ?? tabs.firstIndex { $0.tabID == selectedID } ?? 0)
   }
   var tabTitles: [String] { tabs.map(\.title) }
