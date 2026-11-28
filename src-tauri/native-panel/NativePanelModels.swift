@@ -409,28 +409,112 @@ func panelDecode<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
   try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: value))
 }
 func panelColor(_ raw: String) -> NSColor? {
-  let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  if let bang = value.lastIndex(of: "!") {
+    let suffix = value[value.index(after: bang)...].trimmingCharacters(in: .whitespacesAndNewlines)
+    if suffix == "important" {
+      value = String(value[..<bang]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+  }
+  if value.isEmpty || value == "transparent" { return nil }
   if value.hasPrefix("#") {
     var hex = String(value.dropFirst())
-    if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
-    guard hex.count == 6, let rgb = UInt32(hex, radix: 16) else { return nil }
-    return NSColor(
-      srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-      blue: CGFloat(rgb & 255) / 255, alpha: 1)
-  }
-  if value.hasPrefix("rgb") {
-    let numbers = value.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
-      .compactMap(Double.init)
-    if numbers.count >= 3 {
+    if hex.count == 3 || hex.count == 4 { hex = hex.map { "\($0)\($0)" }.joined() }
+    if hex.count == 6, let rgb = UInt32(hex, radix: 16) {
       return NSColor(
-        srgbRed: numbers[0] / 255, green: numbers[1] / 255,
-        blue: numbers[2] / 255, alpha: numbers.count > 3 ? numbers[3] : 1)
+        srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+        blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
+    if hex.count == 8, let rgba = UInt32(hex, radix: 16) {
+      return NSColor(
+        srgbRed: CGFloat((rgba >> 24) & 255) / 255, green: CGFloat((rgba >> 16) & 255) / 255,
+        blue: CGFloat((rgba >> 8) & 255) / 255, alpha: CGFloat(rgba & 255) / 255)
+    }
+    return nil
+  }
+  if let open = value.firstIndex(of: "("), value.hasSuffix(")") {
+    let name = value[..<open].trimmingCharacters(in: .whitespacesAndNewlines)
+    let inner = String(value[value.index(after: open)..<value.index(before: value.endIndex)])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    func parseAlphaToken(_ token: String?) -> CGFloat? {
+      guard let token else { return 1 }
+      let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+      if t.hasSuffix("%"), let v = Double(t.dropLast()) {
+        return CGFloat(min(max(v / 100.0, 0), 1))
+      }
+      guard let v = Double(t) else { return nil }
+      return CGFloat(min(max(v, 0), 1))
+    }
+    func splitColorArgs(_ inner: String) -> ([String], String?)? {
+      if inner.contains(",") {
+        let parts = inner.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if parts.count == 3 { return (parts, nil) }
+        if parts.count == 4 { return (Array(parts.prefix(3)), parts[3]) }
+        return nil
+      }
+      let slash = inner.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      guard slash.count <= 2 else { return nil }
+      let comps = slash[0].split(whereSeparator: \.isWhitespace).map(String.init)
+      guard comps.count == 3 else { return nil }
+      return (comps, slash.count == 2 ? slash[1] : nil)
+    }
+    if (name == "rgb" || name == "rgba"), let (comps, alphaToken) = splitColorArgs(inner),
+      let alpha = parseAlphaToken(alphaToken)
+    {
+      func channel(_ token: String) -> CGFloat? {
+        if token.hasSuffix("%"), let v = Double(token.dropLast()) {
+          return CGFloat(min(max(v / 100.0, 0), 1))
+        }
+        guard let v = Double(token) else { return nil }
+        return CGFloat(min(max(v / 255.0, 0), 1))
+      }
+      if let r = channel(comps[0]), let g = channel(comps[1]), let b = channel(comps[2]) {
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: alpha)
+      }
+    }
+    if (name == "hsl" || name == "hsla"), let (comps, alphaToken) = splitColorArgs(inner),
+      let alpha = parseAlphaToken(alphaToken)
+    {
+      let hueRaw = comps[0].replacingOccurrences(of: "deg", with: "")
+      if let hDeg = Double(hueRaw),
+        comps[1].hasSuffix("%"), let sPct = Double(comps[1].dropLast()),
+        comps[2].hasSuffix("%"), let lPct = Double(comps[2].dropLast())
+      {
+        let h = ((hDeg.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+        let s = min(max(sPct / 100.0, 0), 1)
+        let l = min(max(lPct / 100.0, 0), 1)
+        let c = (1 - abs(2 * l - 1)) * s
+        let x = c * (1 - abs((h / 60).truncatingRemainder(dividingBy: 2) - 1))
+        let m = l - c / 2
+        let (r1, g1, b1): (Double, Double, Double)
+        switch Int(h / 60) {
+        case 0: (r1, g1, b1) = (c, x, 0)
+        case 1: (r1, g1, b1) = (x, c, 0)
+        case 2: (r1, g1, b1) = (0, c, x)
+        case 3: (r1, g1, b1) = (0, x, c)
+        case 4: (r1, g1, b1) = (x, 0, c)
+        default: (r1, g1, b1) = (c, 0, x)
+        }
+        return NSColor(
+          srgbRed: CGFloat(r1 + m), green: CGFloat(g1 + m), blue: CGFloat(b1 + m), alpha: alpha)
+      }
+    }
+  }
+  func srgb(_ hex: UInt32) -> NSColor {
+    NSColor(
+      srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+      blue: CGFloat(hex & 255) / 255, alpha: 1)
   }
   return [
     "red": NSColor.systemRed, "blue": .systemBlue, "green": .systemGreen,
-    "black": .black, "white": .white, "gray": .gray, "orange": .systemOrange,
-    "yellow": .systemYellow, "purple": .systemPurple,
+    "black": .black, "white": .white, "gray": .gray, "grey": .gray,
+    "lightgray": srgb(0xd3d3d3), "lightgrey": srgb(0xd3d3d3),
+    "darkgray": srgb(0xa9a9a9), "darkgrey": srgb(0xa9a9a9),
+    "silver": srgb(0xc0c0c0), "dimgray": srgb(0x696969),
+    "dimgrey": srgb(0x696969), "whitesmoke": srgb(0xf5f5f5),
+    "gainsboro": srgb(0xdcdcdc), "orange": .systemOrange,
+    "yellow": .systemYellow, "purple": .systemPurple, "cyan": .systemTeal,
+    "aqua": .systemTeal, "navy": srgb(0x000080), "teal": srgb(0x008080),
   ][value]
 }
 

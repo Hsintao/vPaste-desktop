@@ -340,6 +340,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     textScroll.wantsLayer = true
     textScroll.layer?.cornerRadius = 7
     textScroll.layer?.masksToBounds = true
+    textScroll.layer?.borderWidth = 0
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
   }
@@ -616,6 +617,7 @@ final class PanelCardView: NSView, NSDraggingSource {
       for view in [
         formatTag, favoriteMark, kindIcon, fileFormat, detailTitle, detailSubtitle, dimensions,
       ] { view.isHidden = true }
+      updateRichViewportStyle(isRich: false)
       headerGradientEnd = nil
       needsDisplay = true
       return
@@ -733,15 +735,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     if !hasVisibleAsset { image.image = nil }
     textScroll.isHidden =
       hasVisibleAsset || ["Color", "File", "Link"].contains(card.itemType)
-    let runs = card.rich.flatMap { $0.runs + $0.rows.flatMap { $0.flatMap { $0 } } }
-    richDark = runs.contains { run in
-      (!run.color.isEmpty && run.background.isEmpty
-        && panelColor(run.color).map { PanelStyle.luminance($0) > 0.65 } == true)
-        || (run.color.isEmpty
-          && panelColor(run.background).map { PanelStyle.luminance($0) < 0.15 } == true)
-    }
-    textScroll.layer?.backgroundColor =
-      card.rich.isEmpty ? NSColor.clear.cgColor : PanelStyle.previewCanvas(richDark).cgColor
+    updateRichViewportStyle(isRich: !card.rich.isEmpty)
     text.textContainerInset =
       card.rich.isEmpty ? .zero : NSSize(width: 8 * scale, height: 8 * scale)
     if hasVisibleAsset {
@@ -756,6 +750,35 @@ final class PanelCardView: NSView, NSDraggingSource {
     needsDisplay = true
     updateAnimation()
   }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    if let card, let media,
+      !(!card.assetPath.isEmpty && (card.itemType != "Link" || linkAutoPreview))
+    {
+      updateRichViewportStyle(isRich: !card.rich.isEmpty)
+      text.textStorage?.setAttributedString(attributed(card, media: media))
+    }
+    needsLayout = true
+    needsDisplay = true
+  }
+  private func updateRichViewportStyle(isRich: Bool) {
+    richDark = PanelStyle.dark(self)
+    textScroll.layer?.borderWidth = isRich ? 1 : 0
+    textScroll.layer?.borderColor =
+      isRich
+      ? (richDark
+        ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.08))
+        .cgColor
+      : NSColor.clear.cgColor
+    textScroll.layer?.backgroundColor =
+      isRich ? PanelStyle.previewCanvas(richDark).cgColor : NSColor.clear.cgColor
+  }
+  private static func visibleRichColor(_ raw: String) -> NSColor? {
+    guard let color = panelColor(raw), let srgb = color.usingColorSpace(.sRGB),
+      srgb.alphaComponent > 0.01
+    else { return nil }
+    return srgb
+  }
   private func attributed(_ card: PanelCard, media: PanelMedia) -> NSAttributedString {
     let result = NSMutableAttributedString(string: "")
     let append: ([PanelRun], NSParagraphStyle?) -> Void = { [weak self] runs, paragraph in
@@ -768,16 +791,20 @@ final class PanelCardView: NSView, NSDraggingSource {
           : NSFont.systemFont(ofSize: size)
         if run.bold { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
         if run.italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        let bg = Self.visibleRichColor(run.background)
+        let viewportSurface = PanelStyle.effectiveRichCanvas(self.richDark)
+        let darkSurface =
+          bg.map {
+            PanelStyle.luminance(PanelStyle.composite($0, over: viewportSurface))
+              < PanelStyle.richLuminanceMidpoint
+          }
+          ?? self.richDark
         var attributes: [NSAttributedString.Key: Any] = [
           .font: font,
-          .foregroundColor: panelColor(run.color)
-            ?? (self.richDark
-              || panelColor(run.background).map { PanelStyle.luminance($0) < 0.15 } == true
-              ? NSColor.white : PanelStyle.rgb(0x222222))
-            ,
+          .foregroundColor: darkSurface ? PanelStyle.rgb(0xf2f3f5) : PanelStyle.rgb(0x222222),
         ]
         if run.underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-        if let bg = panelColor(run.background) { attributes[.backgroundColor] = bg }
+        if let bg { attributes[.backgroundColor] = bg }
         if let paragraph { attributes[.paragraphStyle] = paragraph }
         if !run.image.isEmpty {
           let attachment = NSTextAttachment()

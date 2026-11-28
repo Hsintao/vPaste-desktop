@@ -129,8 +129,25 @@ The native style mirrors the main panel's 220 × 230 cards, 16-point gaps,
 header typography, external selection outline, ordinary shadows, Rich/GIF pills,
 source-icon crop, favorite/tag badges and image metadata capsules. Small images
 respect their original dimensions instead of upscaling generated thumbnails.
-Rich preview canvas defaults remain independent of the application theme, while
-copied colors and the original data/actions remain preserved.
+The rich-text preview viewport retains the card surface underneath a subtle
+fixed theme overlay: a translucent light wash with dark ink, or a translucent
+dark wash with light ink. A thin theme-aware edge distinguishes the viewport
+without replacing the card canvas with an opaque slab. Copied foreground and
+background colors never vote on this overlay. Explicit copied background
+highlights remain visible and choose contrasting dark or light preview ink.
+The card surface, category header, other card types and original clipboard
+data/actions stay unchanged.
+
+Local verification on 2026-11-28: the production `PanelCardView` was compiled and
+executed with focused XCTest coverage in an isolated command-line harness. The
+seven cases cover copied black text in dark appearance, copied light text in
+light appearance, transparent-background independence, explicit light/dark
+highlight contrast, appearance switching without header-tint changes, preserved
+card-surface compositing and text contrast, and existing color parsing. All
+seven passed. Light and dark card bitmaps rendered through the production view
+confirmed the translucent viewport treatment. `cargo check`, UI style
+architecture and diff checks passed; the full application regression suites
+were not run.
 
 Search starts as a circular button and expands into a field on click or Cmd+F.
 The icon/category tabs retain their bottom selection indicator and pointer hover
@@ -650,9 +667,12 @@ shadow, hover/drag behavior and the toolbar/glass appearance must not change.
 
 The native card previously used white at 0.88 (light) and near-black at 0.95
 (dark); the 12% light bleed let the variable Desktop behind the glass reduce
-contrast. `PanelStyle.cardSurface(_:)` now returns 0.98 light and 0.99 dark. This
-deliberately exceeds the WebView's 0.74 CSS surface because that surface sits on
-a flat page rather than Liquid Glass.
+contrast. `PanelStyle.cardSurface(_:)` now returns opaque `#d3d4d3` in light
+appearance and preserves the existing 0.99 dark surface. The muted light value
+is sampled from the approved reference screenshot; toolbar, glass and category
+header colors are unchanged. The WebView card and default rich-text canvas use
+the same light color, while explicit copied backgrounds and highlights remain
+untouched.
 
 Validation: production Swift plus the focused XCTest sources typechecked; a new
 XCTest asserts the surface alpha floor. The production card rendered over a

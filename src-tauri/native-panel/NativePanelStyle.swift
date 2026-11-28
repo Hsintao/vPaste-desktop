@@ -119,11 +119,30 @@ enum PanelStyle {
       ? rgb(hover ? 0x2d333c : 0x21262d, hover ? 0.82 : 0.64)
       : rgb(0xffffff, hover ? 0.92 : 0.72)
   }
-  static func previewCanvas(_ dark: Bool) -> NSColor { rgb(dark ? 0x181b22 : 0xf7f7f5) }
-  // The WebView surface is 0.74 over a flat page; these cards sit on variable
-  // Liquid Glass, so stay nearly opaque to protect text contrast.
+  static let richLuminanceMidpoint: CGFloat = 0.179
+  static func previewCanvas(_ dark: Bool) -> NSColor {
+    dark ? rgb(0x090c12, 0.30) : rgb(0xffffff, 0.24)
+  }
+  // Match the muted light canvas sampled from the reference UI. Keep the card
+  // opaque over variable Liquid Glass; do not apply this to explicit rich ink.
   static func cardSurface(_ dark: Bool) -> NSColor {
-    NSColor(calibratedWhite: dark ? 0.13 : 1, alpha: dark ? 0.99 : 0.98)
+    dark
+      ? NSColor(calibratedWhite: 0.13, alpha: 0.99)
+      : rgb(0xd3d4d3)
+  }
+  static func composite(_ overlay: NSColor, over background: NSColor) -> NSColor {
+    guard let fg = overlay.usingColorSpace(.sRGB), let bg = background.usingColorSpace(.sRGB) else {
+      return overlay
+    }
+    let alpha = max(0, min(1, fg.alphaComponent))
+    return NSColor(
+      srgbRed: fg.redComponent * alpha + bg.redComponent * (1 - alpha),
+      green: fg.greenComponent * alpha + bg.greenComponent * (1 - alpha),
+      blue: fg.blueComponent * alpha + bg.blueComponent * (1 - alpha),
+      alpha: 1)
+  }
+  static func effectiveRichCanvas(_ dark: Bool) -> NSColor {
+    composite(previewCanvas(dark), over: cardSurface(dark))
   }
   static func luminance(_ color: NSColor) -> CGFloat {
     guard let color = color.usingColorSpace(.sRGB) else { return 0.5 }

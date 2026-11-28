@@ -145,9 +145,14 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
     window.orderOut(nil)
   }
 
-  func testCardSurfaceKeepsTextReadableOverVariableGlass() {
-    XCTAssertGreaterThanOrEqual(PanelStyle.cardSurface(false).alphaComponent, 0.98)
-    XCTAssertGreaterThanOrEqual(PanelStyle.cardSurface(true).alphaComponent, 0.99)
+  func testCardSurfaceUsesSoftGreyLightCanvasAndPreservesDarkCanvas() throws {
+    let light = try XCTUnwrap(PanelStyle.cardSurface(false).usingColorSpace(.sRGB))
+    XCTAssertEqual(light.redComponent, 211.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.greenComponent, 212.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.blueComponent, 211.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.alphaComponent, 1, accuracy: 0.001)
+    let dark = PanelStyle.cardSurface(true)
+    XCTAssertGreaterThanOrEqual(dark.alphaComponent, 0.99)
   }
 
   func testVerticalWheelWithHorizontalNoiseBrowsesTheRow() {

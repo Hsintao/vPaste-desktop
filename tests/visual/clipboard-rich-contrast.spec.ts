@@ -191,6 +191,9 @@ for (const theme of ["light", "dark"] as const) {
             const canvas = card.locator('[class*="card-preview-rich"]');
             await expect(canvas).toHaveAttribute("data-rich-canvas", id === "light-ink" ? "dark" : "light");
             await expect(canvas).toHaveCSS("color-scheme", id === "light-ink" ? "dark" : "light");
+            if (id !== "light-ink") {
+                await expect(canvas).toHaveCSS("background-color", "rgb(211, 212, 211)");
+            }
         }
     });
 
