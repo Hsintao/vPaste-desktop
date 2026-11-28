@@ -728,4 +728,54 @@ final class NativePanelToolbarTests: XCTestCase {
     XCTAssertEqual(calls, 0)
     XCTAssertFalse(state.searchOpen)
   }
+
+  func testLucideIconResolutionUpgradesLegacyTutorialTabsAndPreservesCustomEmojis() {
+    let cases: [(String, String, PanelLucideIcon?, String)] = [
+      ("tutorial-filter-text", "📝 文本", .text, "文本"),
+      ("tutorial-filter-image", "🖼️ 图片", .image, "图片"),
+      ("tutorial-filter-image", "🖼 图片", .image, "图片"),
+      ("tutorial-filter-link", "🔗 链接", .link, "链接"),
+      ("tutorial-filter-file", "📁 文件", .file, "文件"),
+      ("tutorial-filter-color", "🎨 颜色", .color, "颜色"),
+      ("tutorial-filter-text", "文本", .text, "文本"),
+      ("tutorial-filter-text", "My notes", .text, "My notes"),
+      ("tutorial-filter-text", "📌 文本", nil, "📌 文本"),
+      ("custom-1", "📝 Text", nil, "📝 Text"),
+    ]
+    for (tabID, name, expectedIcon, expectedTitle) in cases {
+      let resolved = PanelLucideIcon.resolve(tabID: tabID, name: name)
+      XCTAssertEqual(resolved.icon, expectedIcon, "tabID=\(tabID) name=\(name)")
+      XCTAssertEqual(resolved.title, expectedTitle, "tabID=\(tabID) name=\(name)")
+    }
+    for icon in PanelLucideIcon.allCases {
+      let image = icon.image(pointSize: 15)
+      XCTAssertTrue(image.isTemplate)
+      XCTAssertEqual(image.size, NSSize(width: 15, height: 15))
+    }
+  }
+
+  @available(macOS 12.0, *)
+  func testTutorialFilterTabsRenderLucideTemplateIconsInNativeToolbar() throws {
+    let toolbar = PanelToolbar(frame: NSRect(x: 0, y: 0, width: 1000, height: 48))
+    toolbar.configure(scale: 1, chinese: true, search: NSSearchField())
+    toolbar.setTabs([
+      PanelTab(id: "tutorial-filter-text", name: "📝 文本", label: "text", record: false),
+      PanelTab(id: "tutorial-filter-image", name: "🖼️ 图片", label: "image", record: false),
+      PanelTab(id: "tutorial-filter-link", name: "🔗 链接", label: "link", record: false),
+      PanelTab(id: "tutorial-filter-file", name: "📁 文件", label: "file", record: false),
+      PanelTab(id: "custom-note", name: "📌 备注", label: "custom", record: false),
+    ])
+    defer { toolbar.releaseContent() }
+    toolbar.layoutSubtreeIfNeeded()
+    let control = try XCTUnwrap(descendants(of: toolbar).compactMap { $0 as? PanelFilterControl }.first)
+    XCTAssertEqual(tabTitles(in: control), ["全部", "收藏", "文本", "图片", "链接", "文件", "📌 备注"])
+    for index in 2...5 {
+      let button = control.buttons[index]
+      let image = try XCTUnwrap(button.image)
+      XCTAssertTrue(image.isTemplate)
+      XCTAssertEqual(button.imagePosition, .imageLeading)
+      XCTAssertTrue(button.imageHugsTitle)
+    }
+    XCTAssertNil(control.buttons[6].image)
+  }
 }

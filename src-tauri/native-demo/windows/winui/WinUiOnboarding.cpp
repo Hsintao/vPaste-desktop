@@ -3,6 +3,7 @@
 #undef GetClassName
 #include "WinUiOnboarding.h"
 #include "WinUiAppearance.h"
+#include "WinUiHeaderArtwork.h"
 #include "WinUiMotion.h"
 #include <algorithm>
 #include <array>
@@ -419,13 +420,28 @@ struct OnboardingView::Impl : std::enable_shared_from_this<Impl> {
             toggle.MinWidth(0);
             toggle.OnContent(winrt::box_value(L"")); toggle.OffContent(winrt::box_value(L""));
             toggle.HorizontalAlignment(HorizontalAlignment::Center);
-            const auto name = item.GetNamedString(L"name");
-            AutomationProperties::SetName(toggle, name);
+            const auto rawName = std::wstring{item.GetNamedString(L"name")};
+            const auto presentation = ResolveTutorialTabPresentation(
+                L"tutorial-filter-" + std::wstring{id}, rawName);
+            const auto displayName = winrt::hstring{presentation.label};
+            AutomationProperties::SetName(toggle, displayName);
             AutomationProperties::SetAutomationId(toggle, L"TutorialFilter-" + id);
-            StackPanel face; face.VerticalAlignment(VerticalAlignment::Center);
-            auto label = Label(name, 14); label.FontWeight(FontWeights::Bold()); label.TextAlignment(TextAlignment::Center);
+            StackPanel face; face.VerticalAlignment(VerticalAlignment::Center); face.Spacing(6);
+            StackPanel heading;
+            heading.Orientation(Orientation::Horizontal);
+            heading.Spacing(6);
+            heading.HorizontalAlignment(HorizontalAlignment::Center);
+            heading.VerticalAlignment(VerticalAlignment::Center);
+            if (const auto iconPath = presentation.iconPath ? presentation.iconPath : TutorialFilterLucidePath(std::wstring_view{id})) {
+                auto icon = HeaderIcon(iconPath, 16.0);
+                icon.VerticalAlignment(VerticalAlignment::Center);
+                AutomationProperties::SetAccessibilityView(icon, Automation::Peers::AccessibilityView::Raw);
+                heading.Children().Append(icon);
+            }
+            auto label = Label(displayName, 14); label.FontWeight(FontWeights::Bold()); label.TextAlignment(TextAlignment::Center);
             AutomationProperties::SetAccessibilityView(label, Automation::Peers::AccessibilityView::Raw);
-            face.Children().Append(label);
+            heading.Children().Append(label);
+            face.Children().Append(heading);
             face.Children().Append(toggle);
             Border tile;
             tile.MinHeight(112); tile.Padding(Thickness{6, 8, 6, 8});

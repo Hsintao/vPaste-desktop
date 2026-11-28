@@ -376,6 +376,21 @@
   overflow-wrap: anywhere;
 }
 
+.tutorial-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tutorial-toggle-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+  opacity: 0.85;
+}
+
 .tutorial-shortcut-stage {
   display: grid;
   grid-template-columns: minmax(190px, 1fr) minmax(170px, 0.82fr);

@@ -1708,7 +1708,10 @@ void SyncTabIndicator(bool animate) {
     g_panel.indicatorSelection = winrt::make_weak(selected);
 }
 
-void StyleDynamicTab(winrt::Microsoft::UI::Xaml::Controls::SelectorBarItem const &tab, winrt::hstring const &name) {
+void StyleDynamicTab(winrt::Microsoft::UI::Xaml::Controls::SelectorBarItem const &tab,
+    winrt::hstring const &name, const wchar_t *lucidePath = nullptr) {
+    if (lucidePath) tab.Icon(vpaste::winui::HeaderIcon(lucidePath, 16.0));
+    else tab.Icon(nullptr);
     tab.Text(name); tab.FontSize(vpaste::winui::TabFontSize); tab.MinHeight(kHeaderHeight);
     tab.MinWidth(58); tab.MaxWidth(vpaste::winui::TabMaxWidth);
     tab.Padding(winrt::Microsoft::UI::Xaml::Thickness{10, 0, 10, 0});
@@ -1877,7 +1880,10 @@ void RebuildDynamicTabs() {
         tab.Tag(winrt::box_value(contentKey));
         if (filter != filters.end()) {
             const auto draft = *filter;
-            StyleDynamicTab(tab, draft.GetNamedString(L"name"));
+            const auto tabName = std::wstring{draft.GetNamedString(L"name")};
+            const auto presentation = vpaste::winui::ResolveTutorialTabPresentation(
+                id, tabName, vpaste::winui::SelectedNameEmoji(tabName));
+            StyleDynamicTab(tab, winrt::hstring{presentation.label}, presentation.iconPath);
             edit.Text(Text(L"编辑筛选", L"Edit filter")); remove.Text(Text(L"删除筛选", L"Delete filter"));
             edit.Click([draft](auto const &, auto const &) { ShowFilterEditor(draft); });
             remove.Click([draft](auto const &, auto const &) { (void)ConfirmDeleteTab(std::wstring{draft.GetNamedString(L"id")}); });
@@ -5273,6 +5279,7 @@ HRESULT CreatePanel() noexcept {
             if (position.X < 0 || position.X > g_panel.filterScroll.ActualWidth() || position.Y < 0 || position.Y > kHeaderHeight)
                 ResetTabDropOffsets();
         });
+        g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemIconScale"), winrt::box_value(1.0));
         g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemSpacing"), winrt::box_value(5.0));
         g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemPillFill"), SolidColorBrush{winrt::Windows::UI::Color{0, 0, 0, 0}});
         g_panel.customTabs.Loaded([](auto const &, auto const &) {
@@ -12655,13 +12662,13 @@ winrt::Windows::Foundation::IAsyncAction RunBatch2RegressionTests(
         {
             SetTagManagerActive(true);
             co_await NextNativeFrame();
-            ApplyResponse(R"({"op":"nativeTutorialOpen","data":{"session":77,"ready":true,"preview":true,"mac":false,"english":false,"shortcut":"Alt+V","items":[],"filters":[{"id":"text","name":"📝 文本","enabled":false},{"id":"image","name":"🖼️ 图片","enabled":false},{"id":"link","name":"🔗 链接","enabled":false},{"id":"file","name":"📁 文件","enabled":false},{"id":"color","name":"🎨 颜色","enabled":false}]}})");
+            ApplyResponse(R"({"op":"nativeTutorialOpen","data":{"session":77,"ready":true,"preview":true,"mac":false,"english":false,"shortcut":"Alt+V","items":[],"filters":[{"id":"text","name":"文本","enabled":false},{"id":"image","name":"图片","enabled":false},{"id":"link","name":"链接","enabled":false},{"id":"file","name":"文件","enabled":false},{"id":"color","name":"颜色","enabled":false}]}})");
             co_await NextNativeFrame();
             if (g_panel.tagManagerViewActive) {
                 failures.push_back("tutorial_open_left_tag_manager_covering_screen");
             }
             const auto zhTitle = g_panel.onboarding ? g_panel.onboarding->TestWelcomeTitle() : winrt::hstring{};
-            ApplyResponse(R"({"op":"nativeTutorialState","data":{"session":77,"ready":true,"preview":true,"mac":false,"english":true,"shortcut":"Alt+V","items":[],"filters":[{"id":"text","name":"📝 Text","enabled":false},{"id":"image","name":"🖼️ Image","enabled":false},{"id":"link","name":"🔗 Link","enabled":false},{"id":"file","name":"📁 File","enabled":false},{"id":"color","name":"🎨 Color","enabled":false}]}})");
+            ApplyResponse(R"({"op":"nativeTutorialState","data":{"session":77,"ready":true,"preview":true,"mac":false,"english":true,"shortcut":"Alt+V","items":[],"filters":[{"id":"text","name":"Text","enabled":false},{"id":"image","name":"Image","enabled":false},{"id":"link","name":"Link","enabled":false},{"id":"file","name":"File","enabled":false},{"id":"color","name":"Color","enabled":false}]}})");
             co_await NextNativeFrame();
             const auto enTitle = g_panel.onboarding ? g_panel.onboarding->TestWelcomeTitle() : winrt::hstring{};
             if (zhTitle == enTitle || enTitle.empty()) {

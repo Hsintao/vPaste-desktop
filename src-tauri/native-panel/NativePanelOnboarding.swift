@@ -66,8 +66,11 @@ final class PanelOnboardingModel: ObservableObject {
   }
   func local(_ en: String, _ zh: String) -> String { chinese ? zh : en }
   func filterTitle(_ index: Int) -> String {
-    [local("📝 Text", "📝 文本"), local("🖼️ Image", "🖼️ 图片"), local("🔗 Link", "🔗 链接"),
-      local("📁 File", "📁 文件"), local("🎨 Color", "🎨 颜色")][index]
+    [local("Text", "文本"), local("Image", "图片"), local("Link", "链接"),
+      local("File", "文件"), local("Color", "颜色")][index]
+  }
+  func filterIcon(_ index: Int) -> PanelLucideIcon {
+    [.text, .image, .link, .file, .color][index]
   }
   var shortcut: String {
     let labels = ["alt": "Option", "control": "Ctrl", "ctrl": "Ctrl", "shift": "Shift",
@@ -346,7 +349,13 @@ struct PanelOnboardingView: View {
       HStack(spacing: 10 * s) {
         ForEach(0..<5) { index in
           VStack(spacing: 10 * s) {
-            Text(filterTitle(index)).font(.system(size: 14 * s, weight: .semibold)).multilineTextAlignment(.center)
+            HStack(spacing: 6 * s) {
+              Image(nsImage: model.filterIcon(index).image(pointSize: 16 * s))
+                .renderingMode(.template)
+                .foregroundColor(.primary.opacity(0.85))
+                .accessibilityHidden(true)
+              Text(filterTitle(index)).font(.system(size: 14 * s, weight: .semibold)).multilineTextAlignment(.center)
+            }
             Toggle(filterTitle(index), isOn: Binding(get: { model.state.filters[index] }, set: {
               model.perform("toggle", ["start": index, "enabled": $0])
             })).labelsHidden().toggleStyle(SwitchToggleStyle(tint: accent)).disabled(model.busy)
