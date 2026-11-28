@@ -1017,25 +1017,32 @@ std::optional<winrt::Windows::UI::Color> ParseColor(const winrt::hstring &text) 
 void UpdateCardContent(HistoryRowVisual &row, const winrt::hstring &text) {
     using namespace winrt::Microsoft::UI::Xaml;
     using namespace winrt::Microsoft::UI::Xaml::Controls;
+    const bool showLinkMedia = row.itemType == L"Link" && g_behavior.linkAutoPreview;
+    const bool compactLink = row.itemType == L"Link" && !g_behavior.linkAutoPreview;
     const bool media = row.itemType == L"Image" || row.itemType == L"File" ||
-        row.itemType == L"Link" || row.itemType == L"Color";
+        showLinkMedia || row.itemType == L"Color";
     row.mediaFrame.Visibility(media ? Visibility::Visible : Visibility::Collapsed);
     row.body.RowDefinitions().GetAt(0).Height(GridLength{1, media ? GridUnitType::Star : GridUnitType::Auto});
-    row.body.RowDefinitions().GetAt(1).Height(GridLength{1, media ? GridUnitType::Auto : GridUnitType::Star});
+    row.body.RowDefinitions().GetAt(1).Height(GridLength{1, (media || compactLink) ? GridUnitType::Auto : GridUnitType::Star});
+    row.body.RowDefinitions().GetAt(2).Height(GridLength{1, compactLink ? GridUnitType::Star : GridUnitType::Auto});
     row.preview.MaxLines(media ? (row.itemType == L"File" ? 3 : 2) : 0);
     if (row.itemType == L"Image") row.preview.Visibility(Visibility::Collapsed);
     if (row.itemType == L"Image" || row.itemType == L"Link") {
         const bool link = row.itemType == L"Link";
         row.body.RowSpacing(0);
-        row.preview.Margin(Thickness{0, link ? 8.0 : 0.0, 0, 0});
+        row.preview.Margin(Thickness{0, showLinkMedia ? 8.0 : (compactLink ? 2.0 : 0.0), 0, 0});
+        row.subtitle.Margin(Thickness{0, compactLink ? 4.0 : 0.0, 0, 0});
         row.mediaFrame.CornerRadius(vpaste::winui::UniformRadius(8));
         row.mediaFrame.Child().as<Grid>().Padding(Thickness{0});
         if (!link) row.mediaFrame.Background(nullptr);
-        row.preview.MaxLines(1); row.preview.TextWrapping(TextWrapping::NoWrap);
+        row.preview.MaxLines(compactLink ? 2 : 1);
+        row.preview.TextWrapping(compactLink ? TextWrapping::Wrap : TextWrapping::NoWrap);
         row.preview.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
         row.preview.LineHeight(18);
-        row.subtitle.FontSize(11); row.subtitle.MaxLines(1);
-        row.subtitle.LineHeight(16); row.subtitle.TextWrapping(TextWrapping::NoWrap);
+        row.subtitle.FontSize(11);
+        row.subtitle.MaxLines(compactLink ? 6 : 1);
+        row.subtitle.LineHeight(16);
+        row.subtitle.TextWrapping(compactLink ? TextWrapping::Wrap : TextWrapping::NoWrap);
         row.contentIcon.FontSize(42);
     }
     if (row.itemType == L"File") {
@@ -1155,10 +1162,27 @@ void ApplyBehavior(std::string const &bytes) {
     next.quickInput = data.GetNamedBoolean(L"quickInput", true);
     next.tabSelection = data.GetNamedBoolean(L"tabSelection", true);
     next.hoverPreview = data.GetNamedBoolean(L"hoverPreview", false);
+    next.linkAutoPreview = data.GetNamedBoolean(L"linkAutoPreview", true);
     next.plainShortcut = std::wstring{data.GetNamedString(L"plainShortcut", L"Shift+Enter")};
     next.plainBinding = vpaste::winui::ParseKeyBinding(next.plainShortcut);
+    const bool linkAutoPreviewChanged = g_behavior.linkAutoPreview != next.linkAutoPreview;
     CancelHoverPreview();
     g_behavior = std::move(next);
+    if (linkAutoPreviewChanged) {
+        for (auto &row : g_panel.rows) {
+            if (row.itemType != L"Link") continue;
+            UpdateCardContent(row, L"");
+            if (!g_behavior.linkAutoPreview) {
+                row.pendingBitmap = nullptr;
+                row.image.Source(nullptr);
+                row.image.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            } else {
+                row.contentIcon.Visibility(row.image.Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible
+                    ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed
+                    : winrt::Microsoft::UI::Xaml::Visibility::Visible);
+            }
+        }
+    }
     g_searchSubmitRequestId = 0;
     ShowAltHints(false);
     UpdateShortcutLabels();
@@ -1399,6 +1423,12 @@ void CompleteCardBitmap(const std::wstring &hash, std::uint64_t request,
 #endif
     row->pendingBitmap = nullptr;
     if (loaded) {
+        if (row->itemType == L"Link" && !g_behavior.linkAutoPreview) {
+            row->image.Source(nullptr);
+            row->image.Visibility(Visibility::Collapsed);
+            SetCardDetailState(*row, CardDetailState::Ready);
+            return;
+        }
         row->image.Source(bitmap); row->image.Visibility(Visibility::Visible);
         row->contentIcon.Visibility(Visibility::Collapsed);
         if (row->filePresentation) row->filePresentation.Visibility(Visibility::Collapsed);
@@ -3533,7 +3563,7 @@ void ApplyResponse(const std::string &bytes) {
                 row.subtitle.Text(subtitle);
                 row.subtitle.Visibility(subtitle.empty() ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed
                     : winrt::Microsoft::UI::Xaml::Visibility::Visible);
-                row.preview.MaxLines(row.itemType == L"Link" ? 1 : 2);
+                row.preview.MaxLines(row.itemType == L"Link" ? (g_behavior.linkAutoPreview ? 1 : 2) : 2);
                 row.format.Text(data.GetNamedString(L"fileFormat", L""));
                 row.format.Visibility(row.format.Text().empty() ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed
                     : winrt::Microsoft::UI::Xaml::Visibility::Visible);
@@ -3595,7 +3625,7 @@ void ApplyResponse(const std::string &bytes) {
                     : winrt::Microsoft::UI::Xaml::Visibility::Visible);
             }
             const auto assetPath = data.GetNamedString(L"assetPath", L"");
-            if (!assetPath.empty()) {
+            if (!assetPath.empty() && (row.itemType != L"Link" || g_behavior.linkAutoPreview)) {
                 try {
                     winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap;
                     bitmap.DecodePixelWidth(static_cast<int>(data.GetNamedNumber(L"cardPixelWidth", 480)));
