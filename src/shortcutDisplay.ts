@@ -1,5 +1,22 @@
 const MAC_PLATFORM_PATTERNS = ["mac", "darwin", "os x"];
 
+export const DOUBLE_COMMAND_LEFT = "DoubleCommandLeft";
+export const DOUBLE_COMMAND_RIGHT = "DoubleCommandRight";
+
+export type DoubleCommandSide = "left" | "right";
+
+export function parseDoubleCommandShortcut(value?: string): DoubleCommandSide | null {
+    if (!value) return null;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "doublecommandleft" || normalized === "double_command_left") return "left";
+    if (normalized === "doublecommandright" || normalized === "double_command_right") return "right";
+    return null;
+}
+
+export function isDoubleCommandShortcut(value?: string): boolean {
+    return parseDoubleCommandShortcut(value) !== null;
+}
+
 const CODE_TO_SHORTCUT_KEY: Record<string, string> = {
     Space: "Space",
     Enter: "Enter",
@@ -75,8 +92,24 @@ export function getModifierDisplayLabel(modifier: string, macPlatform = isMacPla
     return modifier;
 }
 
-export function formatShortcutLabel(value?: string, macPlatform = isMacPlatform()): string {
+export function formatShortcutLabel(
+    value?: string,
+    macPlatform = isMacPlatform(),
+    translate?: (key: string) => string,
+): string {
     if (!value) return "";
+
+    const doubleCommandSide = parseDoubleCommandShortcut(value);
+    if (doubleCommandSide) {
+        const translationKey = doubleCommandSide === "left"
+            ? "settings.shortcuts.key.doubleCommandLeft"
+            : "settings.shortcuts.key.doubleCommandRight";
+        const translated = translate?.(translationKey);
+        if (translated && translated !== translationKey) {
+            return translated;
+        }
+        return doubleCommandSide === "left" ? "Left ⌘ ×2" : "Right ⌘ ×2";
+    }
 
     return value
         .split("+")

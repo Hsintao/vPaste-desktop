@@ -326,4 +326,122 @@ describe("Shortcut settings recorder", () => {
         expect(await screen.findByRole("alert")).toHaveTextContent(expectedAlert);
         expect(onSave).not.toHaveBeenCalled();
     });
+
+    it("records distinct Left and Right double-Command shortcuts on macOS", async () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const invoke = vi.fn(async () => ({ registered: true, conflict: false }));
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as SettingsBridge["listen"],
+            open: vi.fn(), save: vi.fn(), convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(), hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(<AppThemeProvider><ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} /></AppThemeProvider>);
+
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const mainRecorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        // Left then Right does NOT trigger; a second Right completes Right double-tap.
+        fireEvent.keyDown(mainRecorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(mainRecorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        fireEvent.keyDown(mainRecorder, { key: "Meta", code: "MetaRight", location: 2, metaKey: true });
+        fireEvent.keyUp(mainRecorder, { key: "Meta", code: "MetaRight", location: 2 });
+        expect(onSave).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(mainRecorder, { key: "Meta", code: "MetaRight", location: 2, metaKey: true });
+        fireEvent.keyUp(mainRecorder, { key: "Meta", code: "MetaRight", location: 2 });
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+            shortcut_keys: { ...DEFAULT_CONFIG.shortcut_keys, main_window: "DoubleCommandRight" },
+        })));
+
+        onSave.mockClear();
+        await user.click(screen.getByRole("button", { name: /settings\.shortcuts\.pasteQueue/ }));
+        const queueRecorder = await screen.findByRole("button", { name: /settings\.shortcuts\.pasteQueue.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(queueRecorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(queueRecorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        fireEvent.keyDown(queueRecorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(queueRecorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+            shortcut_keys: { ...DEFAULT_CONFIG.shortcut_keys, paste_queue_toggle: "DoubleCommandLeft" },
+        })));
+    });
+
+    it("blocks saving double-Command on macOS when Accessibility permission is missing", async () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const invoke = vi.fn(async (command: string) => {
+            if (command === "check_main_shortcut_registration") {
+                return { registered: false, conflict: false, requires_accessibility: true };
+            }
+            return null;
+        });
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as SettingsBridge["listen"],
+            open: vi.fn(), save: vi.fn(), convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(), hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(<AppThemeProvider><ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} /></AppThemeProvider>);
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(recorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        fireEvent.keyDown(recorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(recorder, { key: "Meta", code: "MetaLeft", location: 1 });
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("settings.shortcut.requiresAccessibility");
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it("does not record double-Command on Windows or for paste-as-text", async () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+        const bridge: SettingsBridge = {
+            invoke: vi.fn(async () => ({ registered: true, conflict: false })) as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as SettingsBridge["listen"],
+            open: vi.fn(), save: vi.fn(), convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(), hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(<AppThemeProvider><ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} /></AppThemeProvider>);
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(recorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        fireEvent.keyDown(recorder, { key: "Meta", code: "MetaLeft", location: 1, metaKey: true });
+        fireEvent.keyUp(recorder, { key: "Meta", code: "MetaLeft", location: 1 });
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it("displays localized Left and Right double-Command labels in the recorder button", () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const bridge: SettingsBridge = {
+            invoke: vi.fn(), listen: vi.fn(), open: vi.fn(), save: vi.fn(), convertFileSrc: vi.fn(),
+        } as unknown as SettingsBridge;
+        const zh: Record<string, string> = {
+            "settings.shortcuts.key.doubleCommandLeft": "左 ⌘ ×2",
+            "settings.shortcuts.key.doubleCommandRight": "右 ⌘ ×2",
+        };
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings
+                    bridge={bridge}
+                    config={{
+                        ...DEFAULT_CONFIG,
+                        shortcut_keys: {
+                            ...DEFAULT_CONFIG.shortcut_keys,
+                            main_window: "DoubleCommandLeft",
+                            paste_queue_toggle: "DoubleCommandRight",
+                        },
+                    }}
+                    onSave={vi.fn()}
+                    t={key => zh[key] ?? key}
+                />
+            </AppThemeProvider>,
+        );
+        expect(screen.getByRole("button", { name: /settings\.shortcuts\.main: 左 ⌘ ×2/ })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /settings\.shortcuts\.pasteQueue: 右 ⌘ ×2/ })).toBeInTheDocument();
+    });
 });
