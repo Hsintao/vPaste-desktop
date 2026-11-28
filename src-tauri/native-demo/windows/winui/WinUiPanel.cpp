@@ -791,13 +791,29 @@ winrt::Microsoft::UI::Xaml::Media::Brush CardHeaderBrush(HistoryRowVisual const 
     return TypeBrush(row.visualType.empty() ? row.itemType : row.visualType);
 }
 
+std::uint8_t ClampBackgroundOpacity(double value) {
+    if (!std::isfinite(value)) return 35;
+    const double clamped = std::clamp(value, 0.0, 100.0);
+    return static_cast<std::uint8_t>(std::lround(clamped));
+}
+
+winrt::Windows::UI::Color BackgroundTintColor(std::uint8_t opacity, bool dark) {
+    if (opacity == 0) return winrt::Windows::UI::Color{0, 0, 0, 0};
+    const double maxAlpha = dark ? 248.0 : 244.0;
+    const auto alpha = static_cast<std::uint8_t>(
+        std::clamp(std::lround((static_cast<double>(opacity) / 100.0) * maxAlpha), 0L, 255L));
+    return dark
+        ? winrt::Windows::UI::Color{alpha, 23, 27, 34}
+        : winrt::Windows::UI::Color{alpha, 246, 247, 249};
+}
+
 void ApplyWindowTheme(bool contrast = vpaste::winui::HighContrastEnabled()) {
     if (!g_panel.windowCanvas) return;
     const bool dark = IsDarkTheme();
     g_panel.windowCanvas.Color(contrast
         ? winrt::Windows::UI::ViewManagement::UISettings().GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::Background)
         : g_panel.hasSystemBackdrop
-        ? winrt::Windows::UI::Color{0, 0, 0, 0}
+        ? BackgroundTintColor(g_behavior.backgroundOpacity, dark)
         : dark ? Rgb(23, 27, 34) : Rgb(246, 247, 249));
     if (g_panel.window) {
         const BOOL darkCaption = dark;
@@ -1155,6 +1171,7 @@ void ApplyBehavior(std::string const &bytes) {
     next.quickInput = data.GetNamedBoolean(L"quickInput", true);
     next.tabSelection = data.GetNamedBoolean(L"tabSelection", true);
     next.hoverPreview = data.GetNamedBoolean(L"hoverPreview", false);
+    next.backgroundOpacity = ClampBackgroundOpacity(data.GetNamedNumber(L"backgroundOpacity", 35.0));
     next.plainShortcut = std::wstring{data.GetNamedString(L"plainShortcut", L"Shift+Enter")};
     next.plainBinding = vpaste::winui::ParseKeyBinding(next.plainShortcut);
     CancelHoverPreview();
@@ -1162,6 +1179,7 @@ void ApplyBehavior(std::string const &bytes) {
     g_searchSubmitRequestId = 0;
     ShowAltHints(false);
     UpdateShortcutLabels();
+    ApplyWindowTheme();
 }
 
 void DismissFeedback() {

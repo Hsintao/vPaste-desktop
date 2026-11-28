@@ -23,6 +23,7 @@ struct PanelConfiguration: Decodable {
   let tabQuickSelectEnabled: Bool
   var quickInputEnabled: Bool? = nil
   var pasteAsTextShortcut: String? = nil
+  var backgroundOpacity: Double? = nil
   let dockedFrame: PanelFrame?
   let panelHeight: Double
   let horizontalBleed: Double
@@ -31,6 +32,7 @@ struct PanelConfiguration: Decodable {
   let showCurve: [Double]
   let hideCurve: [Double]
   var chinese: Bool { language == "Chinese" || language.hasPrefix("zh") }
+  var resolvedBackgroundOpacity: Double { min(1, max(0, backgroundOpacity ?? 0.35)) }
   var isQuickInputEnabled: Bool { quickInputEnabled ?? true }
   var resolvedPasteAsTextShortcut: String {
     let trimmed = pasteAsTextShortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

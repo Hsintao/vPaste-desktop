@@ -1,0 +1,27 @@
+.control {
+    display: grid;
+    gap: var(--ui-space-2);
+    width: 160px;
+}
+
+.sliderRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-2);
+}
+
+.slider {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    padding-inline: var(--ui-space-2);
+}
+
+.percent {
+    min-width: 34px;
+    color: var(--settings-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}

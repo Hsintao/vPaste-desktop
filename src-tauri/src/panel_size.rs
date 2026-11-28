@@ -202,14 +202,14 @@ pub fn use_configured_size(monitor: Option<&tauri::Monitor>) -> PanelSize {
     size
 }
 
-fn validate_source(source: &tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn validate_source(source: &tauri::WebviewWindow) -> Result<(), String> {
     if source.label() != "config" || !auxiliary_windows::is_open(source) {
         return Err("Panel size previews require the open settings window".into());
     }
     Ok(())
 }
 
-fn show_without_activation(
+pub(crate) fn show_without_activation(
     window: &tauri::WebviewWindow,
     source: &tauri::WebviewWindow,
 ) -> Result<(), String> {
@@ -323,7 +323,7 @@ fn apply_preview(
     Ok(Some(window))
 }
 
-fn finish_webview_preview(app: &tauri::AppHandle) -> Result<(), String> {
+pub(crate) fn finish_webview_preview(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("clipboard") {
         let hidden = crate::finish_hide_window_locked(&window, false);
         restore_normal_order(&window);
@@ -446,6 +446,9 @@ pub async fn begin_clipboard_size_preview(
         }
         if !source_window.is_focused().unwrap_or(false) {
             return Err("Focus the settings window before previewing panel sizes".into());
+        }
+        if crate::panel_opacity::is_previewing() {
+            return Err("A panel opacity preview is already active".into());
         }
         let _transition = crate::CLIPBOARD_WINDOW_TRANSITION_LOCK
             .lock()

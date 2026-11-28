@@ -319,7 +319,11 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   init(callbacks: VPastePanelCallbacks, config: PanelConfiguration) {
     self.config = config
     queueBar = PanelPasteQueueBar(scale: config.scale, chinese: config.chinese)
-    backdrop = PanelBackdrop(scale: config.scale, onboarding: config.onboarding != nil)
+    backdrop = PanelBackdrop(
+      scale: config.scale,
+      onboarding: config.onboarding != nil,
+      backgroundOpacity: config.resolvedBackgroundOpacity
+    )
     bridge = PanelBridge(callbacks, session: config.session)
     let screen =
       NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
@@ -776,6 +780,10 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     else if let tabEditor { tabEditor.activate() }
     else { focus() }
     return true
+  }
+  func setBackgroundOpacity(_ opacity: Double) {
+    guard !closed else { return }
+    backdrop.setBackgroundOpacity(opacity)
   }
   private func animate(show: Bool, completion: @escaping () -> Void) {
     transition &+= 1
@@ -2165,6 +2173,10 @@ public func vpasteNativePanelClose(_ animated: Bool) {
 @_cdecl("vpaste_native_panel_activate")
 public func vpasteNativePanelActivate(_ toggle: Bool) -> Bool {
   MainActor.assumeIsolated { panelController?.activate(toggle: toggle) ?? false }
+}
+@_cdecl("vpaste_native_panel_set_background_opacity")
+public func vpasteNativePanelSetBackgroundOpacity(_ opacity: Double) {
+  MainActor.assumeIsolated { panelController?.setBackgroundOpacity(opacity) }
 }
 @_cdecl("vpaste_native_panel_order_queue")
 public func vpasteNativePanelOrderQueue(

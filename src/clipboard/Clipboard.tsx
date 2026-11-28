@@ -87,6 +87,7 @@ import {
 import { useClipboardListInteractions } from "./useClipboardListInteractions";
 import { useClipboardAltHints } from "./useClipboardAltHints";
 import {
+    applyClipboardPanelOpacity,
     clampRetainedScrollLeft,
     loadClipboardBehaviorConfig,
     requestClipboardHide,
@@ -1099,6 +1100,7 @@ export default function Clipboard() {
     const applyRuntimeBehaviorPreferences = (
         preferences: ClipboardShowPreferences,
     ) => {
+        applyClipboardPanelOpacity(preferences.panelOpacity);
         pasteAsTextShortcutRef.current = preferences.pasteAsTextShortcut;
         quickInputEnabledRef.current = preferences.quickInputEnabled;
         if (!quickInputEnabledRef.current) {
@@ -1181,6 +1183,9 @@ export default function Clipboard() {
                 );
                 retainLastPositionRef.current = preferences.retainLastPosition;
                 applyRuntimeBehaviorPreferences(preferences);
+            },
+            onPanelOpacityChanged: opacity => {
+                applyClipboardPanelOpacity(opacity);
             },
             onWindowShow: payload => {
                 hideRequestRef.current += 1;
