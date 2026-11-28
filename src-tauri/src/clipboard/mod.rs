@@ -247,7 +247,11 @@ fn materialize_item_with_rich(stored: StoredItem, tags: Vec<ItemTag>, rich_html:
         }
         _ => {}
     }
-    let app_icon_path = resolve_app_icon_path(&stored.app_source, stored.app_icon_path);
+    let app_icon_path = resolve_app_icon_path(
+        &stored.app_source,
+        stored.app_icon_path,
+        &stored.source_metadata.bundle_id,
+    );
     let title_color = app_icon_dominant_color(&app_icon_path).unwrap_or(stored.title_color);
 
     Item {
@@ -454,7 +458,11 @@ fn bundled_app_source_icon_path(app_source: &str) -> Option<String> {
     Some(icon_path.to_string_lossy().to_string())
 }
 
-fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
+fn resolve_app_icon_path(
+    app_source: &str,
+    stored_icon_path: String,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] bundle_id: &str,
+) -> String {
     if is_vpaste_source(app_source) {
         return vpaste_source_icon_path()
             .unwrap_or_else(|| prefer_jumbo_app_icon(stored_icon_path));
@@ -465,6 +473,8 @@ fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
     } else {
         bundled_app_source_icon_path(app_source).unwrap_or(stored_icon_path)
     };
+    #[cfg(target_os = "macos")]
+    let icon = macos::listen::source_icon_template_path(bundle_id, &icon);
     #[cfg(target_os = "windows")]
     {
         windows::source_icons::for_history(app_source, icon)
@@ -476,6 +486,11 @@ fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
 }
 
 fn app_icon_dominant_color(icon_path: &str) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let icon_path = &macos::listen::source_icon_path_for_appearance(
+        icon_path,
+        macos::listen::SourceIconAppearance::Light,
+    );
     if icon_path.is_empty() {
         return None;
     }
@@ -622,7 +637,8 @@ fn missing_app_icon_path_is_not_exposed() {
             .unwrap_or_else(|err| err.into_inner());
         *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() =
             Some(root.path().to_string_lossy().into_owned());
-        let resolved = resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string());
+        let resolved =
+            resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string(), "");
         assert_eq!(
             Path::new(&resolved).file_name().unwrap(),
             "neutral-source-v1.png"
@@ -631,7 +647,7 @@ fn missing_app_icon_path_is_not_exposed() {
     }
     #[cfg(not(target_os = "windows"))]
     assert_eq!(
-        resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string()),
+        resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string(), ""),
         ""
     );
 }
@@ -822,7 +838,11 @@ fn collect_history_refs(
                 }
                 let tags = tags_by_clipboard_id.remove(&stored.id).unwrap_or_default();
                 let (app_icon_path, title_color) = if include_source_artwork {
-                    let icon_path = resolve_app_icon_path(&stored.app_source, stored.app_icon_path);
+                    let icon_path = resolve_app_icon_path(
+                        &stored.app_source,
+                        stored.app_icon_path,
+                        &stored.source_metadata.bundle_id,
+                    );
                     let color = app_icon_dominant_color(&icon_path).unwrap_or(stored.title_color);
                     (icon_path, color)
                 } else {
@@ -1912,7 +1932,7 @@ pub fn recent_app_source_options(days: u64) -> Result<Vec<AppSourceOption>, Stri
     let mut options = Vec::new();
     for row in rows {
         let mut option = row.map_err(|err| err.to_string())?;
-        option.icon_path = resolve_app_icon_path(&option.source, option.icon_path);
+        option.icon_path = resolve_app_icon_path(&option.source, option.icon_path, "");
         options.push(option);
     }
     Ok(options)

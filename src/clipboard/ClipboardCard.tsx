@@ -1,11 +1,12 @@
 import React, { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import DevicesRoundedIcon from "@mui/icons-material/DevicesRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import styles from "./Clipboard.module.css";
 import { classes } from "../ui/classNames";
 import { formatRelativeTime } from "../lang";
 import { Item, ItemType } from "./Item";
+import { MacosSourceIcon } from "./macosSourceIcon";
 import ClipboardCardPreview from "./ClipboardCardPreview";
 import {
     dominantColorFromPixels,
@@ -209,11 +210,11 @@ const ClipboardCardComponent = forwardRef<HTMLDivElement, ClipboardCardProps>(fu
     const initialHeaderColor = headerColorFromSource(item.getTitleColor());
     const [headerColor, setHeaderColor] = useState<string | null>(initialHeaderColor);
     const appIconPath = item.getAppIconPath();
-    const appIconSrc = appIconPath ? convertFileSrc(appIconPath) : "";
-    const formatTagColor = getFormatTagColor(visualType, headerColor, Boolean(appIconSrc));
-    const headerBackground = getHeaderBackground(visualType, headerColor, Boolean(appIconSrc));
-    const isMacosAppIcon = appIconPath.endsWith("-macos.png");
-    const hasSourceIcon = Boolean(appIconSrc) || item.isRemoteSource();
+    const hasAppIcon = Boolean(appIconPath);
+    const formatTagColor = getFormatTagColor(visualType, headerColor, hasAppIcon);
+    const headerBackground = getHeaderBackground(visualType, headerColor, hasAppIcon);
+    const isMacosAppIcon = /-macos(?:-(?:appearance|light|dark))?\.png$/.test(appIconPath);
+    const hasSourceIcon = hasAppIcon || item.isRemoteSource();
     const sourceTitle = item.isRemoteSource()
         ? item.getAppSource()
             ? t("clipboard.remoteSourceApp", { source: item.getAppSource() })
@@ -587,9 +588,9 @@ const ClipboardCardComponent = forwardRef<HTMLDivElement, ClipboardCardProps>(fu
                 </span>
                 {hasSourceIcon && (
                     <div className={classes(styles, `app-icon-crop ${isMacosAppIcon ? 'macos-app-icon-crop' : ''}`)} title={sourceTitle}>
-                        {appIconSrc ? <img
+                        {hasAppIcon ? <MacosSourceIcon
+                            path={appIconPath}
                             className={classes(styles, `app-header-icon ${isMacosAppIcon ? 'macos-app-icon' : ''}`)}
-                            src={appIconSrc}
                             alt=""
                             onLoad={(event) => {
                                 if (item.getTitleColor()) return;

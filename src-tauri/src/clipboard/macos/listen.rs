@@ -677,40 +677,181 @@ fn save_running_app_icon_png(app: id, cache_key: &str) -> Option<String> {
     }
 }
 
-fn save_app_icon_png(icon: id, cache_key: &str) -> Option<String> {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum SourceIconAppearance {
+    Light,
+    Dark,
+}
+
+impl SourceIconAppearance {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+const SOURCE_ICON_APPEARANCE_MARKER: &str = "-macos-appearance.png";
+
+fn source_icon_cache_path(cache_key: &str, appearance: SourceIconAppearance) -> PathBuf {
     let hash = stable_hash(cache_key);
-    let cache_dir = PathBuf::from(app_runtime_dir(&["app_icons"]));
-    if fs::create_dir_all(&cache_dir).is_err() {
+    PathBuf::from(app_runtime_dir(&["app_icons"]))
+        .join(format!("{hash}-macos-{}.png", appearance.suffix()))
+}
+
+pub(crate) fn source_icon_template_path(bundle_id: &str, stored_icon_path: &str) -> String {
+    if stored_icon_path.is_empty() {
+        return String::new();
+    }
+    let (light, dark) = if bundle_id.is_empty() {
+        let Some(prefix) = stored_icon_path
+            .strip_suffix("-macos-light.png")
+            .or_else(|| stored_icon_path.strip_suffix("-macos-dark.png"))
+        else {
+            return stored_icon_path.to_string();
+        };
+        (
+            PathBuf::from(format!("{prefix}-macos-light.png")),
+            PathBuf::from(format!("{prefix}-macos-dark.png")),
+        )
+    } else {
+        (
+            source_icon_cache_path(bundle_id, SourceIconAppearance::Light),
+            source_icon_cache_path(bundle_id, SourceIconAppearance::Dark),
+        )
+    };
+    if light.is_file() && dark.is_file() {
+        return light
+            .to_string_lossy()
+            .strip_suffix("-macos-light.png")
+            .map(|prefix| format!("{prefix}{SOURCE_ICON_APPEARANCE_MARKER}"))
+            .unwrap_or_else(|| stored_icon_path.to_string());
+    }
+    stored_icon_path.to_string()
+}
+
+pub(crate) fn source_icon_path_for_appearance(
+    stored_icon_path: &str,
+    appearance: SourceIconAppearance,
+) -> String {
+    if stored_icon_path.contains(SOURCE_ICON_APPEARANCE_MARKER) {
+        return stored_icon_path.replace(
+            SOURCE_ICON_APPEARANCE_MARKER,
+            &format!("-macos-{}.png", appearance.suffix()),
+        );
+    }
+    stored_icon_path.to_string()
+}
+
+fn save_app_icon_png(icon: id, cache_key: &str) -> Option<String> {
+    if icon == nil {
         return None;
     }
+    let light = save_app_icon_png_for_appearance(icon, cache_key, SourceIconAppearance::Light);
+    let dark = save_app_icon_png_for_appearance(icon, cache_key, SourceIconAppearance::Dark);
+    light
+        .or(dark)
+        .filter(|path| path.is_file())
+        .map(|path| path.to_string_lossy().into_owned())
+}
 
-    let icon_path = cache_dir.join(format!("{hash}-macos.png"));
+fn save_app_icon_png_for_appearance(
+    icon: id,
+    cache_key: &str,
+    appearance: SourceIconAppearance,
+) -> Option<PathBuf> {
+    let icon_path = source_icon_cache_path(cache_key, appearance);
     if icon_path.exists() {
-        return Some(icon_path.to_string_lossy().to_string());
+        return Some(icon_path);
     }
-
     let png = unsafe {
-        if icon == nil {
+        let size: cocoa::foundation::NSSize = msg_send![icon, size];
+        if !size.width.is_finite()
+            || !size.height.is_finite()
+            || size.width <= 0.0
+            || size.height <= 0.0
+        {
             return None;
         }
-
-        let tiff_data: id = msg_send![icon, TIFFRepresentation];
-        if tiff_data == nil {
+        let appearance_name = NSString::alloc(nil).init_str(match appearance {
+            SourceIconAppearance::Light => "NSAppearanceNameAqua",
+            SourceIconAppearance::Dark => "NSAppearanceNameDarkAqua",
+        });
+        let drawing_appearance: id =
+            msg_send![class!(NSAppearance), appearanceNamed:appearance_name];
+        let _: () = msg_send![appearance_name, release];
+        if drawing_appearance == nil {
             return None;
         }
-
-        let bitmap: id = msg_send![class!(NSBitmapImageRep), imageRepWithData:tiff_data];
+        let max_dim = size.width.max(size.height);
+        let scale = 128.0 / max_dim;
+        let pixels_wide = (size.width * scale).round().max(1.0) as isize;
+        let pixels_high = (size.height * scale).round().max(1.0) as isize;
+        let color_space = NSString::alloc(nil).init_str("NSCalibratedRGBColorSpace");
+        let bitmap: id = msg_send![class!(NSBitmapImageRep), alloc];
+        let bitmap: id = msg_send![
+            bitmap,
+            initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>()
+            pixelsWide: pixels_wide
+            pixelsHigh: pixels_high
+            bitsPerSample: 8isize
+            samplesPerPixel: 4isize
+            hasAlpha: cocoa::base::YES
+            isPlanar: cocoa::base::NO
+            colorSpaceName: color_space
+            bytesPerRow: 0isize
+            bitsPerPixel: 0isize
+        ];
+        let _: () = msg_send![color_space, release];
         if bitmap == nil {
             return None;
         }
-
+        let point_size = cocoa::foundation::NSSize::new(
+            pixels_wide as f64 / 2.0,
+            pixels_high as f64 / 2.0,
+        );
+        let _: () = msg_send![bitmap, setSize: point_size];
+        let context: id =
+            msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: bitmap];
+        if context == nil {
+            let _: () = msg_send![bitmap, release];
+            return None;
+        }
+        // Draw directly into an explicit NSBitmapImageRep graphics context rather than
+        // deprecated/thread-unsafe NSImage.lockFocus so background capture stays safe and Retina-crisp.
+        let draw = block::ConcreteBlock::new(move || {
+            let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
+            let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: context];
+            let rect = cocoa::foundation::NSRect::new(
+                cocoa::foundation::NSPoint::new(0.0, 0.0),
+                point_size,
+            );
+            let zero = cocoa::foundation::NSRect::new(
+                cocoa::foundation::NSPoint::new(0.0, 0.0),
+                cocoa::foundation::NSSize::new(0.0, 0.0),
+            );
+            // NSCompositingOperationSourceOver = 2
+            let _: () = msg_send![
+                icon,
+                drawInRect:rect
+                fromRect:zero
+                operation:2usize
+                fraction:1.0f64
+            ];
+            let _: () = msg_send![class!(NSGraphicsContext), restoreGraphicsState];
+        });
+        let _: () = msg_send![drawing_appearance, performAsCurrentDrawingAppearance:&*draw];
         let properties: id = msg_send![class!(NSDictionary), dictionary];
-        let png_data: id = msg_send![bitmap, representationUsingType:4usize properties:properties];
-        nsdata_to_bytes(png_data)?
+        let png_data: id =
+            msg_send![bitmap, representationUsingType:4usize properties:properties];
+        let png = nsdata_to_bytes(png_data);
+        let _: () = msg_send![bitmap, release];
+        png?
     };
-
+    fs::create_dir_all(icon_path.parent()?).ok()?;
     fs::write(&icon_path, png).ok()?;
-    Some(icon_path.to_string_lossy().to_string())
+    Some(icon_path)
 }
 
 fn stable_hash(value: &str) -> u64 {
@@ -1040,6 +1181,134 @@ fn rich_preview_text(html: Option<&[u8]>, rtf: Option<&[u8]>) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn source_icons_capture_distinct_light_and_dark_app_representations() {
+        let root = tempfile::tempdir().unwrap();
+        let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
+        let previous = crate::GLOBAL_APP_DATA_DIR
+            .lock()
+            .unwrap()
+            .replace(root.path().to_string_lossy().into_owned());
+        objc::rc::autoreleasepool(|| unsafe {
+            use cocoa::base::{id, nil};
+            use cocoa::foundation::NSString;
+            use objc::{class, msg_send, sel, sel_impl};
+            let bundle_id = "com.apple.Safari";
+            let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let ns_id = NSString::alloc(nil).init_str(bundle_id);
+            let url: id = msg_send![workspace, URLForApplicationWithBundleIdentifier:ns_id];
+            let _: () = msg_send![ns_id, release];
+            assert_ne!(url, nil);
+            let path: id = msg_send![url, path];
+            let icon: id = msg_send![workspace, iconForFile:path];
+            let template = super::save_app_icon_png(icon, bundle_id).unwrap();
+            assert!(std::path::Path::new(&template).is_file());
+            let template = super::source_icon_template_path(bundle_id, &template);
+            assert!(template.ends_with("-macos-appearance.png"));
+            let light = super::source_icon_path_for_appearance(
+                &template,
+                super::SourceIconAppearance::Light,
+            );
+            let dark = super::source_icon_path_for_appearance(
+                &template,
+                super::SourceIconAppearance::Dark,
+            );
+            assert!(std::path::Path::new(&light).is_file());
+            assert!(std::path::Path::new(&dark).is_file());
+            assert_ne!(light, dark);
+            assert_ne!(
+                std::fs::read(light).unwrap(),
+                std::fs::read(dark).unwrap(),
+                "the installed source app supplies appearance-specific artwork"
+            );
+        });
+        *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() = previous;
+    }
+
+    #[test]
+    fn source_icons_choose_the_requested_appearance_and_keep_legacy_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
+        let previous = crate::GLOBAL_APP_DATA_DIR
+            .lock()
+            .unwrap()
+            .replace(root.path().to_string_lossy().into_owned());
+        let bundle_id = "com.example.SourceIconAppearance";
+        let path_cache_key = "/Applications/Fixture.app";
+        let path_light =
+            super::source_icon_cache_path(path_cache_key, super::SourceIconAppearance::Light);
+        let path_dark =
+            super::source_icon_cache_path(path_cache_key, super::SourceIconAppearance::Dark);
+        std::fs::create_dir_all(path_light.parent().unwrap()).unwrap();
+        std::fs::write(&path_light, b"light").unwrap();
+        std::fs::write(&path_dark, b"dark").unwrap();
+        assert_eq!(
+            super::source_icon_template_path("", path_light.to_str().unwrap()),
+            path_light
+                .to_string_lossy()
+                .replace("-macos-light.png", "-macos-appearance.png")
+        );
+        let light = super::source_icon_cache_path(bundle_id, super::SourceIconAppearance::Light);
+        let dark = super::source_icon_cache_path(bundle_id, super::SourceIconAppearance::Dark);
+        std::fs::create_dir_all(light.parent().unwrap()).unwrap();
+        std::fs::write(&light, b"light").unwrap();
+        std::fs::write(&dark, b"dark").unwrap();
+        let legacy = "/legacy/source-macos.png";
+        let template = super::source_icon_template_path(bundle_id, legacy);
+        assert_eq!(
+            super::source_icon_path_for_appearance(&template, super::SourceIconAppearance::Light),
+            light.to_string_lossy().into_owned()
+        );
+        assert_eq!(
+            super::source_icon_path_for_appearance(&template, super::SourceIconAppearance::Dark),
+            dark.to_string_lossy().into_owned()
+        );
+        assert_ne!(light, dark);
+        assert_eq!(
+            super::source_icon_path_for_appearance(legacy, super::SourceIconAppearance::Dark),
+            legacy.to_string()
+        );
+        assert_eq!(
+            super::source_icon_template_path(bundle_id, "/legacy/source-macos.png"),
+            super::source_icon_cache_path(bundle_id, super::SourceIconAppearance::Light)
+                .to_string_lossy()
+                .replace("-macos-light.png", "-macos-appearance.png")
+        );
+        assert_eq!(
+            super::source_icon_template_path("com.example.missing", "/legacy/source-macos.png"),
+            "/legacy/source-macos.png"
+        );
+        assert_eq!(
+            super::source_icon_template_path("", "/legacy/source-macos.png"),
+            "/legacy/source-macos.png"
+        );
+        assert_eq!(super::source_icon_template_path("", ""), "");
+        *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() = previous;
+    }
+
+    #[test]
+    fn zero_size_source_icon_returns_none_without_crashing() {
+        let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let previous = crate::GLOBAL_APP_DATA_DIR
+            .lock()
+            .unwrap()
+            .replace(root.path().to_string_lossy().into_owned());
+        objc::rc::autoreleasepool(|| unsafe {
+            use cocoa::base::{id, nil};
+            use objc::{class, msg_send, sel, sel_impl};
+            let zero_icon: id = msg_send![class!(NSImage), alloc];
+            let zero_icon: id = msg_send![
+                zero_icon,
+                initWithSize: cocoa::foundation::NSSize::new(0.0, 0.0)
+            ];
+            assert_ne!(zero_icon, nil);
+            assert!(super::save_app_icon_png(zero_icon, "com.example.zero").is_none());
+            let _: () = msg_send![zero_icon, release];
+        });
+        *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() = previous;
+    }
+
     #[test]
     fn universal_clipboard_resolves_an_explicit_remote_source_app() {
         let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();

@@ -2243,7 +2243,7 @@ mod tests {
             image::open(&source.icon_path).unwrap().to_rgba8() == logo,
             "a service without its own icon should use its verified product's logo"
         );
-        let restored = clipboard::resolve_app_icon_path("ImeService", old_icon);
+        let restored = clipboard::resolve_app_icon_path("ImeService", old_icon, "");
         assert!(
             image::open(restored).unwrap().to_rgba8() == logo,
             "existing history must upgrade without copying the content again"
@@ -2298,7 +2298,7 @@ mod tests {
         resolve_app_source_icon(&mut source);
         assert_eq!(source.icon_path, path);
         assert_eq!(
-            clipboard::resolve_app_icon_path("OtherApp", path.clone()),
+            clipboard::resolve_app_icon_path("OtherApp", path.clone(), ""),
             path
         );
     }

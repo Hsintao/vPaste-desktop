@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DataSettings from "../../../src/config/sections/DataSettings";
@@ -6,6 +6,7 @@ import enUS from "../../../src/lang/locales/en-US";
 import zhCN from "../../../src/lang/locales/zh-CN";
 import type { SettingsBridge } from "../../../src/config/SettingsBridge";
 import { DEFAULT_CONFIG } from "../../../src/config/settingsTypes";
+import { applyThemeMode } from "../../../src/theme";
 import AppThemeProvider from "../../../src/ui/AppThemeProvider";
 import { MotionTestProvider } from "../../../src/ui/motion/MotionTestProvider";
 
@@ -245,5 +246,40 @@ describe("Data settings actions", () => {
         await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith("cleanup_storage_history", { days: 30 }));
     });
 
-
+    it("resolves macOS appearance source icon templates for privacy apps across light and dark themes", async () => {
+        applyThemeMode("light");
+        try {
+            const bridge = createBridge();
+            vi.mocked(bridge.invoke).mockImplementation(async (command: string) => {
+                if (command === "list_recent_app_source_options") {
+                    return [{ source: "Safari", icon_path: "/cache/safari-macos-appearance.png" }];
+                }
+                if (command === "estimate_storage_cleanup") return { bytes: 0, items: 0 };
+                return null;
+            });
+            render(
+                <MotionTestProvider>
+                    <AppThemeProvider>
+                        <DataSettings
+                            bridge={bridge}
+                            config={{ ...DEFAULT_CONFIG, ignored_app_sources: ["Safari"] }}
+                            storagePaths={null}
+                            onSave={vi.fn(async () => null)}
+                            onBlockingOperationChange={vi.fn()}
+                            t={key => key}
+                        />
+                    </AppThemeProvider>
+                </MotionTestProvider>,
+            );
+            await waitFor(() =>
+                expect(document.querySelector('img[src="/cache/safari-macos-light.png"]')).toBeInTheDocument(),
+            );
+            act(() => applyThemeMode("dark"));
+            await waitFor(() =>
+                expect(document.querySelector('img[src="/cache/safari-macos-dark.png"]')).toBeInTheDocument(),
+            );
+        } finally {
+            applyThemeMode("system");
+        }
+    });
 });

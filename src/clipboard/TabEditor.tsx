@@ -12,6 +12,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { error } from "@tauri-apps/plugin-log";
 import { useLanguage } from "../lang";
 import { type AppSourceOption, compactAppSourceName, displayAppSource } from "./appSource";
+import { resolveMacosSourceIconPath, useResolvedTheme } from "./macosSourceIcon";
 import { loadAndApplyTheme } from "../theme";
 import { InlineMenuItem, InlineMenuSurface } from "../ui/InlineMenu";
 import { ToolbarIconButton } from "../ui/ToolbarIconButton";
@@ -61,6 +62,7 @@ function persistCustomTabs(tabs: CustomTab[]) {
 
 export default function TabEditor() {
     const { t, setLanguageCode, languageCode } = useLanguage();
+    const resolvedTheme = useResolvedTheme();
     const [mode, setMode] = useState<TabEditorMode>("add");
     const [draft, setDraft] = useState<CustomTab>({
         id: "",
@@ -441,7 +443,7 @@ export default function TabEditor() {
                                     {selectedAppSources.length > 0 && (
                                         selectedAppSourceOptions.slice(0, 2).map(option => (
                                             option.icon_path ? (
-                                                <img key={option.source} src={convertFileSrc(option.icon_path)} alt="" />
+                                                <img key={option.source} src={convertFileSrc(resolveMacosSourceIconPath(option.icon_path, resolvedTheme))} alt="" />
                                             ) : (
                                                 <span key={option.source} className={styles["app-source-placeholder-icon"]} />
                                             )
@@ -463,7 +465,7 @@ export default function TabEditor() {
                                                     onClick={() => toggleAppSource(option.source)}
                                                 >
                                                     {option.icon_path ? (
-                                                        <img src={convertFileSrc(option.icon_path)} alt="" />
+                                                        <img src={convertFileSrc(resolveMacosSourceIconPath(option.icon_path, resolvedTheme))} alt="" />
                                                     ) : (
                                                         <span className={styles["app-source-placeholder-icon"]} />
                                                     )}

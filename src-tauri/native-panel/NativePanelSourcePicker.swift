@@ -73,6 +73,7 @@ final class PanelSourcePicker: NSViewController, NSSearchFieldDelegate {
   private let document = FlippedView()
   private let empty = NSTextField(labelWithString: "")
   private var rows: [(Option, Choice)] = []
+  private var iconRequest = 0
 
   init(options: [Option], selected: [String], iconMedia: PanelMedia, unavailable: Bool, chinese: Bool,
     onChange: @escaping ([String]) -> Void, onDismiss: @escaping () -> Void) {
@@ -90,6 +91,7 @@ final class PanelSourcePicker: NSViewController, NSSearchFieldDelegate {
   override func loadView() {
     let listHeight = CGFloat(min(7, max(2, options.count))) * 27
     let root = PickerSurface(frame: NSRect(x: 0, y: 0, width: 300, height: listHeight + 78))
+    root.onAppearanceChange = { [weak self] in self?.reloadRowIcons() }
     view = root
     search.frame = NSRect(x: 12, y: listHeight + 42, width: 276, height: 24)
     let searchLabel = local("Find source apps", "搜索来源应用")
@@ -148,6 +150,7 @@ final class PanelSourcePicker: NSViewController, NSSearchFieldDelegate {
       }
     }
     document.subviews.forEach { $0.removeFromSuperview() }
+    iconRequest &+= 1
     rows = matches.enumerated().map { index, option in (option, makeRow(option, index: index)) }
     document.frame = NSRect(x: 0, y: 0, width: scroll.bounds.width, height: CGFloat(rows.count) * 27)
     rows.forEach { document.addSubview($0.1) }
@@ -163,24 +166,39 @@ final class PanelSourcePicker: NSViewController, NSSearchFieldDelegate {
     updateChecks()
   }
 
+  private func rowTitle(for option: Option) -> String {
+    option.recent ? option.name : local("\(option.name) (Not recent)", "\(option.name)（非近期）")
+  }
+
   private func makeRow(_ option: Option, index: Int) -> Choice {
     let button = Choice(frame: NSRect(x: 1, y: CGFloat(index) * 27 + 1, width: 263, height: 25))
     button.setButtonType(.switch)
-    let title = option.recent ? option.name : local("\(option.name) (Not recent)", "\(option.name)（非近期）")
+    let title = rowTitle(for: option)
     button.title = title
     button.lineBreakMode = .byTruncatingTail
     button.toolTip = title
     button.setAccessibilityLabel(title)
     if !option.iconPath.isEmpty {
-      iconMedia.load(option.iconPath, pixels: 48) { [weak button] icon in
-        guard let button, let icon else { return }
-        PanelSourceIconLabel.update(button, title: title, icons: [icon], leading: 24, trailing: 2)
-      }
+      loadRowIcon(option.iconPath, title: title, into: button, request: iconRequest)
     }
     button.target = self
     button.action = #selector(toggle(_:))
     button.tag = index
     return button
+  }
+  private func loadRowIcon(_ path: String, title: String, into button: NSButton, request: Int) {
+    let resolved = PanelMedia.sourceIconPath(path, dark: PanelStyle.dark(view))
+    iconMedia.load(resolved, pixels: 48) { [weak self, weak button] icon in
+      guard let self, self.iconRequest == request, let button, let icon else { return }
+      PanelSourceIconLabel.update(button, title: title, icons: [icon], leading: 24, trailing: 2)
+    }
+  }
+  private func reloadRowIcons() {
+    iconRequest &+= 1
+    let request = iconRequest
+    for (option, button) in rows where !option.iconPath.isEmpty {
+      loadRowIcon(option.iconPath, title: rowTitle(for: option), into: button, request: request)
+    }
   }
   private func emptyMessage(searching: Bool) -> String {
     if searching { return local("No matching apps", "没有匹配的应用") }
@@ -209,9 +227,14 @@ final class PanelSourcePicker: NSViewController, NSSearchFieldDelegate {
   private func local(_ en: String, _ zh: String) -> String { chinese ? zh : en }
 
   private final class PickerSurface: NSView {
+    var onAppearanceChange: (() -> Void)?
     override func draw(_ dirtyRect: NSRect) {
       NSColor.windowBackgroundColor.setFill()
       dirtyRect.fill()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+      super.viewDidChangeEffectiveAppearance()
+      onAppearanceChange?()
     }
   }
 

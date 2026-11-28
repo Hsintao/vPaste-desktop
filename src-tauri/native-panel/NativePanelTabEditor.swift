@@ -203,7 +203,7 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
   private let favorite = NSPopUpButton()
   private let unit = NSPopUpButton()
   private let amount = NSTextField()
-  private let sourceButton = NSButton()
+  private let sourceButton = SourceButton()
   private let sourceIconMedia = PanelMedia()
   private var sourceIconRequest = 0
   private lazy var sourceIconPaths: [Data: String] = Dictionary((data.sources ?? []).compactMap { option in
@@ -255,6 +255,9 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
       }
     }
     buildForm()
+    if data.kind == .filter {
+      sourceButton.onAppearanceChange = { [weak self] in self?.updateSources() }
+    }
   }
 
   var isKeyWindow: Bool {
@@ -267,6 +270,7 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     active = true
     panel.level = parent.level
     panel.appearance = parent.appearance
+    if data.kind == .filter { updateSources() }
     if let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? parent.screen ?? NSScreen.main {
       visibleFrame = screen.visibleFrame
       let size = panel.frameRect(forContentRect: NSRect(origin: .zero, size: formSize)).size
@@ -449,6 +453,14 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
 
   private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
+  private final class SourceButton: NSButton {
+    var onAppearanceChange: (() -> Void)?
+    override func viewDidChangeEffectiveAppearance() {
+      super.viewDidChangeEffectiveAppearance()
+      onAppearanceChange?()
+    }
+  }
+
   private func labeled(_ title: String, _ control: NSView) -> NSStackView {
     let label = NSTextField(labelWithString: title)
     label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
@@ -569,9 +581,10 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     sourceIconRequest &+= 1
     let request = sourceIconRequest
     let paths = selectedSources.prefix(2).compactMap { sourceIconPaths[$0.identifier] }
+    let dark = PanelStyle.dark(sourceButton)
     var icons: [NSImage?] = Array(repeating: nil, count: paths.count)
     for (index, path) in paths.enumerated() {
-      sourceIconMedia.load(path, pixels: 48) { [weak self] icon in
+      sourceIconMedia.load(PanelMedia.sourceIconPath(path, dark: dark), pixels: 48) { [weak self] icon in
         guard let self, self.sourceIconRequest == request else { return }
         icons[index] = icon
         PanelSourceIconLabel.update(self.sourceButton, title: summary, icons: icons, leading: 12, trailing: 32)

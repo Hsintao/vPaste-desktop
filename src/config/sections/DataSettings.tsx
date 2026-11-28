@@ -8,6 +8,7 @@ import FileUploadIcon from "@mui/icons-material/FileUploadOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import { error } from "@tauri-apps/plugin-log";
 import { displayAppSource, type AppSourceOption } from "../../clipboard/appSource";
+import { resolveMacosSourceIconPath, useResolvedTheme } from "../../clipboard/macosSourceIcon";
 import type { HistoryArchiveInfo, HistoryArchiveProgressPayload, SettingsBlockingOperation, SettingsSectionProps, StorageCleanupInfo, StoragePaths, TFunction } from "../settingsTypes";
 import { classes } from "../../ui/classNames";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -17,6 +18,7 @@ import styles from "../Config.module.css";
 import AutoCleanupSettings from "./AutoCleanupSettings";
 
 export default function DataSettings({ bridge, config, storagePaths, t, onSave, onBlockingOperationChange, dialogBackdropClassName }: SettingsSectionProps & { storagePaths: StoragePaths | null, onBlockingOperationChange: (operation: SettingsBlockingOperation | null) => void, dialogBackdropClassName?: string }) {
+    const resolvedTheme = useResolvedTheme();
     const [storageDirDraft, setStorageDirDraft] = React.useState(config.storage_dir || "");
     const [cleanupDays, setCleanupDays] = React.useState<string>("");
     const [cleanupInfo, setCleanupInfo] = React.useState<StorageCleanupInfo | null>(null);
@@ -270,12 +272,13 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
     const currentStoragePath = storageDirDraft || storagePaths?.history_storage_dir || t("settings.defaultAppDataDir");
 
     const renderPrivacyAppIcon = (source: string, iconPath?: string) => {
+        const resolvedIconPath = iconPath ? resolveMacosSourceIconPath(iconPath, resolvedTheme) : "";
         return (
             <Avatar
-                variant={iconPath ? "square" : "rounded"}
-                src={iconPath ? bridge.convertFileSrc(iconPath) : undefined}
+                variant={resolvedIconPath ? "square" : "rounded"}
+                src={resolvedIconPath ? bridge.convertFileSrc(resolvedIconPath) : undefined}
                 alt=""
-                className={classes(styles, `privacy-app-option-icon ${iconPath ? "app-icon" : "placeholder"}`)}
+                className={classes(styles, `privacy-app-option-icon ${resolvedIconPath ? "app-icon" : "placeholder"}`)}
             >
                 {displayAppSource(source, t).slice(0, 1).toUpperCase()}
             </Avatar>

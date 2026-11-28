@@ -70,6 +70,20 @@ describe("clipboard card header", () => {
             .toHaveAttribute("src", "asset:///tmp/finder-macos.png");
     });
 
+    it("keeps a legacy source icon unchanged while the panel appearance changes", async () => {
+        const { applyThemeMode } = await import("../../../src/theme");
+        const item = new Item(992, "legacy-source", ItemType.Text, "body", 0,
+            undefined, "", "", 0, "Finder", "/tmp/finder-macos.png");
+        const view = render(<ClipboardCard item={item} selected={false} simulatedHover={false}
+            refreshKey={0} searchQuery="" filterMotionIndex={0} mediaPlaybackReady={false}
+            t={key => key} onContextMenu={vi.fn()} />);
+        expect(view.container.querySelector('img[src="asset:///tmp/finder-macos.png"]'))
+            .toBeInTheDocument();
+        act(() => applyThemeMode("dark"));
+        expect(view.container.querySelector('img[src="asset:///tmp/finder-macos.png"]'))
+            .toBeInTheDocument();
+    });
+
     it("does not retain a completion timer after a native drag source is unmounted", async () => {
         vi.stubGlobal("navigator", { userAgent: "Windows", platform: "Win32" });
         vi.stubGlobal("__TAURI_INTERNALS__", {});

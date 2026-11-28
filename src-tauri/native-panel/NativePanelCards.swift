@@ -218,6 +218,7 @@ final class PanelCardView: NSView, NSDraggingSource {
   private let shortcutHintBadge = PanelShortcutHintBadge()
   private var headerGradientEnd: NSColor?
   private var richDark = false
+  private var sourceIconRequest = 0
   private var tracking: NSTrackingArea?
   private let gif = PanelGIF()
   private var down: NSEvent?
@@ -248,6 +249,9 @@ final class PanelCardView: NSView, NSDraggingSource {
   var queueCheckVisible: Bool { !queueCheck.isHidden }
   var sourceIconFrame: NSRect { iconCrop.frame }
   var sourceIconImageFrame: NSRect { icon.frame }
+  #if VPASTE_NATIVE_DEBUG
+    var sourceIconTestImage: NSImage? { icon.image }
+  #endif
   var favoriteMarkFrame: NSRect { favoriteMark.frame }
   var headerTintColor: NSColor { tint }
   var headerTitleText: String { title.stringValue }
@@ -411,6 +415,9 @@ final class PanelCardView: NSView, NSDraggingSource {
       x: 9 * scale, y: bounds.height - 9 * scale - hintSize, width: hintSize, height: hintSize)
     let hasIcon = card.map { !$0.sourceIcon.isEmpty || $0.remote } ?? false
     let isMacosIcon = card?.sourceIcon.hasSuffix("-macos.png") == true
+      || card?.sourceIcon.hasSuffix("-macos-light.png") == true
+      || card?.sourceIcon.hasSuffix("-macos-dark.png") == true
+      || card?.sourceIcon.hasSuffix("-macos-appearance.png") == true
     let isRemoteSymbol = card?.remote == true && card?.sourceIcon.isEmpty == true
     let available =
       bounds.width - 24 * scale - (hasIcon ? 34 * scale : 0)
@@ -635,6 +642,7 @@ final class PanelCardView: NSView, NSDraggingSource {
       for view in [
         formatTag, favoriteMark, kindIcon, fileFormat, detailTitle, detailSubtitle, dimensions,
       ] { view.isHidden = true }
+      sourceIconRequest &+= 1
       updateRichViewportStyle(isRich: false)
       headerGradientEnd = nil
       needsDisplay = true
@@ -733,10 +741,7 @@ final class PanelCardView: NSView, NSDraggingSource {
         systemSymbolName: "laptopcomputer.and.iphone", accessibilityDescription: "Remote clipboard")
       : nil
     if !card.sourceIcon.isEmpty {
-      media.load(card.sourceIcon, pixels: 96) { [weak self] value in
-        guard self?.card?.hash == hash else { return }
-        if let value { self?.icon.image = value }
-      }
+      loadSourceIcon(card.sourceIcon, hash: hash, media: media)
     }
     image.isHidden = !hasVisibleAsset
     if !hasVisibleAsset { image.image = nil }
@@ -759,11 +764,12 @@ final class PanelCardView: NSView, NSDraggingSource {
   }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    if let card, let media,
-      !(!card.assetPath.isEmpty && (card.itemType != "Link" || linkAutoPreview))
-    {
-      updateRichViewportStyle(isRich: !card.rich.isEmpty)
-      text.textStorage?.setAttributedString(attributed(card, media: media))
+    if let card, let media {
+      refreshSourceIconForAppearance()
+      if !(!card.assetPath.isEmpty && (card.itemType != "Link" || linkAutoPreview)) {
+        updateRichViewportStyle(isRich: !card.rich.isEmpty)
+        text.textStorage?.setAttributedString(attributed(card, media: media))
+      }
     }
     needsLayout = true
     needsDisplay = true
@@ -779,6 +785,19 @@ final class PanelCardView: NSView, NSDraggingSource {
       : NSColor.clear.cgColor
     textScroll.layer?.backgroundColor =
       isRich ? PanelStyle.previewCanvas(richDark).cgColor : NSColor.clear.cgColor
+  }
+  func refreshSourceIconForAppearance() {
+    guard let card, let media, !card.sourceIcon.isEmpty else { return }
+    loadSourceIcon(card.sourceIcon, hash: card.hash, media: media)
+  }
+  private func loadSourceIcon(_ path: String, hash: String, media: PanelMedia) {
+    sourceIconRequest &+= 1
+    let request = sourceIconRequest
+    media.load(PanelMedia.sourceIconPath(path, dark: PanelStyle.dark(self)), pixels: 96) {
+      [weak self] value in
+      guard let self, self.card?.hash == hash, self.sourceIconRequest == request else { return }
+      if let value { self.icon.image = value }
+    }
   }
   private static func visibleRichColor(_ raw: String) -> NSColor? {
     guard let color = panelColor(raw), let srgb = color.usingColorSpace(.sRGB),
@@ -928,6 +947,7 @@ final class PanelCardView: NSView, NSDraggingSource {
   }
   func releaseContent() {
     resetFilterEntryAnimation()
+    sourceIconRequest &+= 1
     selected = false
     queueSelectionMode = false
     queueKeyboardFocused = false
