@@ -100,6 +100,7 @@ use preview_behavior::PreviewMode;
 mod preview_motion;
 use preview_motion::{PreviewRect, PreviewRequests};
 mod browser_preview;
+mod macos_double_command;
 mod paste_queue_activation;
 #[cfg(any(target_os = "windows", test))]
 mod portable_autostart;
@@ -597,6 +598,27 @@ struct StorageCleanupInfo {
 struct ShortcutRegistrationInfo {
     registered: bool,
     conflict: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    requires_accessibility: bool,
+}
+
+impl ShortcutRegistrationInfo {
+    const fn status(registered: bool, conflict: bool) -> Self {
+        Self {
+            registered,
+            conflict,
+            requires_accessibility: false,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    const fn accessibility_required() -> Self {
+        Self {
+            registered: false,
+            conflict: false,
+            requires_accessibility: true,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -7076,6 +7098,10 @@ fn ensure_paste_accessibility_permission(
     _app: tauri::AppHandle,
 ) -> PasteAccessibilityPermissionStatus {
     let granted = is_process_trusted_with_prompt(true);
+    #[cfg(target_os = "macos")]
+    if granted {
+        macos_double_command::try_activate_pending();
+    }
     PasteAccessibilityPermissionStatus {
         granted,
         needs_settings: !granted,
@@ -7085,6 +7111,10 @@ fn ensure_paste_accessibility_permission(
 #[tauri::command]
 fn check_paste_accessibility_permission() -> PasteAccessibilityPermissionStatus {
     let granted = is_process_trusted_with_prompt(false);
+    #[cfg(target_os = "macos")]
+    if granted {
+        macos_double_command::try_activate_pending();
+    }
     PasteAccessibilityPermissionStatus {
         granted,
         needs_settings: !granted,
@@ -7119,6 +7149,10 @@ fn get_onboarding_permission_status() -> OnboardingPermissionStatus {
         error: None,
     };
     let paste_done = is_process_trusted_with_prompt(false);
+    #[cfg(target_os = "macos")]
+    if paste_done {
+        macos_double_command::try_activate_pending();
+    }
 
     OnboardingPermissionStatus {
         background,
@@ -9733,6 +9767,9 @@ fn shortcut_policy_parts(shortcut: &str) -> Vec<String> {
 }
 
 fn shortcut_policy_key(shortcut: &str) -> String {
+    if let Some(side) = macos_double_command::parse_double_command_shortcut(shortcut) {
+        return side.policy_key().to_string();
+    }
     let mut parts = shortcut_policy_parts(shortcut);
     parts.sort();
     parts.join("+")
@@ -9796,45 +9833,88 @@ fn is_reserved_paste_as_text_shortcut(shortcut: &str) -> bool {
     }) || shortcut_policy_key(shortcut) == "enter"
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GlobalShortcutBinding {
+    Standard(Shortcut),
+    #[cfg(target_os = "macos")]
+    MacDoubleCommand(macos_double_command::CommandSide),
+}
+
 fn parse_shortcut(shortcut: &str, label: &str) -> Result<Shortcut, String> {
     shortcut
         .parse::<Shortcut>()
         .map_err(|err| format!("{}快捷键无效或暂不支持：{} ({})", label, shortcut, err))
 }
 
-fn parse_optional_shortcut(
+fn parse_optional_global_shortcut(
     shortcut: Option<&str>,
     label: &str,
-) -> Result<Option<Shortcut>, String> {
-    shortcut
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| parse_shortcut(value, label).map(Some))
-        .unwrap_or(Ok(None))
+) -> Result<Option<GlobalShortcutBinding>, String> {
+    let Some(value) = shortcut.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+
+    if let Some(side) = macos_double_command::parse_double_command_shortcut(value) {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(Some(GlobalShortcutBinding::MacDoubleCommand(side)));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = side;
+            return Err(format!("{}快捷键双击 Command 仅支持 macOS", label));
+        }
+    }
+
+    parse_shortcut(value, label).map(|parsed| Some(GlobalShortcutBinding::Standard(parsed)))
 }
 
-fn validate_main_window_shortcut(shortcut: Option<&str>) -> Result<(), String> {
+fn validate_main_window_shortcut_for_platform(
+    shortcut: Option<&str>,
+    is_macos: bool,
+    is_windows: bool,
+) -> Result<(), String> {
     let Some(shortcut) = shortcut.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(());
     };
 
+    if macos_double_command::parse_double_command_shortcut(shortcut).is_some() {
+        return if is_macos {
+            Ok(())
+        } else {
+            Err("双击 Command 快捷键仅支持 macOS".to_string())
+        };
+    }
+
     if !shortcut_has_modifier(shortcut) {
         return Err("唤起主窗口快捷键至少需要包含一个修饰键".to_string());
     }
-    if is_blocked_main_shortcut(shortcut) {
+    if is_blocked_main_shortcut_for_platform(shortcut, is_windows) {
         return Err("该唤起主窗口快捷键被系统保留，请换一个快捷键".to_string());
     }
-    if is_reserved_quick_input_shortcut(shortcut) {
+    if is_reserved_quick_input_shortcut_for_platform(shortcut, is_macos) {
         return Err("该快捷键已保留给快捷输入，请换一个快捷键".to_string());
     }
     parse_shortcut(shortcut, "唤起主窗口")?;
     Ok(())
 }
 
+fn validate_main_window_shortcut(shortcut: Option<&str>) -> Result<(), String> {
+    validate_main_window_shortcut_for_platform(
+        shortcut,
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
+    )
+}
+
 fn validate_paste_as_text_shortcut(shortcut: Option<&str>) -> Result<(), String> {
     let Some(shortcut) = shortcut.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(());
     };
+
+    if macos_double_command::parse_double_command_shortcut(shortcut).is_some() {
+        return Err("粘贴为文本快捷键暂不支持双击 Command".to_string());
+    }
 
     if is_reserved_quick_input_shortcut(shortcut) {
         return Err("该快捷键已保留给快捷输入，请换一个快捷键".to_string());
@@ -9846,14 +9926,27 @@ fn validate_paste_as_text_shortcut(shortcut: Option<&str>) -> Result<(), String>
     Ok(())
 }
 
-fn validate_paste_queue_shortcut(shortcut: Option<&str>) -> Result<(), String> {
+fn validate_paste_queue_shortcut_for_platform(
+    shortcut: Option<&str>,
+    is_macos: bool,
+    is_windows: bool,
+) -> Result<(), String> {
     let Some(shortcut) = shortcut.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(());
     };
+    if macos_double_command::parse_double_command_shortcut(shortcut).is_some() {
+        return if is_macos {
+            Ok(())
+        } else {
+            Err("双击 Command 快捷键仅支持 macOS".to_string())
+        };
+    }
     if !shortcut_has_modifier(shortcut) {
         return Err("粘贴队列快捷键至少需要包含一个修饰键".to_string());
     }
-    if is_blocked_main_shortcut(shortcut) || is_reserved_quick_input_shortcut(shortcut) {
+    if is_blocked_main_shortcut_for_platform(shortcut, is_windows)
+        || is_reserved_quick_input_shortcut_for_platform(shortcut, is_macos)
+    {
         return Err("该粘贴队列快捷键被系统或快捷输入占用，请换一个快捷键".to_string());
     }
     if matches!(shortcut_policy_key(shortcut).as_str(), "ctrl+v" | "super+v") {
@@ -9861,6 +9954,14 @@ fn validate_paste_queue_shortcut(shortcut: Option<&str>) -> Result<(), String> {
     }
     parse_shortcut(shortcut, "开关粘贴队列")?;
     Ok(())
+}
+
+fn validate_paste_queue_shortcut(shortcut: Option<&str>) -> Result<(), String> {
+    validate_paste_queue_shortcut_for_platform(
+        shortcut,
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
+    )
 }
 
 fn validate_shortcut_config(config: &Config) -> Result<(), String> {
@@ -9879,57 +9980,77 @@ fn validate_shortcut_config(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-fn register_main_window_shortcut(
+fn register_global_shortcut(
     app: &tauri::AppHandle,
-    shortcut: Option<Shortcut>,
+    slot: macos_double_command::ShortcutSlot,
+    shortcut: Option<GlobalShortcutBinding>,
 ) -> Result<ShortcutRegistrationInfo, String> {
-    let Some(shortcut) = shortcut else {
-        return Ok(ShortcutRegistrationInfo {
-            registered: false,
-            conflict: false,
-        });
+    let Some(binding) = shortcut else {
+        return Ok(ShortcutRegistrationInfo::status(false, false));
     };
+
+    let shortcut = match binding {
+        GlobalShortcutBinding::Standard(shortcut) => shortcut,
+        #[cfg(target_os = "macos")]
+        GlobalShortcutBinding::MacDoubleCommand(side) => {
+            macos_double_command::set_slot(app, slot, Some(side))?;
+            return Ok(ShortcutRegistrationInfo::status(true, false));
+        }
+    };
+    let _ = slot;
 
     #[cfg(target_os = "windows")]
     if windows_main_shortcut::matches(shortcut) {
         windows_main_shortcut::ensure_available(app)?;
         windows_main_shortcut::set_enabled(true);
-        return Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        });
+        return Ok(ShortcutRegistrationInfo::status(true, false));
     }
 
     let manager = app.global_shortcut();
     if manager.is_registered(shortcut) {
-        return Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        });
+        return Ok(ShortcutRegistrationInfo::status(true, false));
     }
 
     match manager.register(shortcut) {
-        Ok(()) => Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        }),
+        Ok(()) => Ok(ShortcutRegistrationInfo::status(true, false)),
         Err(err) => {
             error!("Failed to register shortcut: {}", err);
-            Ok(ShortcutRegistrationInfo {
-                registered: false,
-                conflict: true,
-            })
+            Ok(ShortcutRegistrationInfo::status(false, true))
         }
     }
 }
 
-fn unregister_main_window_shortcut(
+fn register_startup_global_shortcut(
     app: &tauri::AppHandle,
-    shortcut: Option<Shortcut>,
+    slot: macos_double_command::ShortcutSlot,
+    shortcut: Option<GlobalShortcutBinding>,
+) -> Result<ShortcutRegistrationInfo, String> {
+    #[cfg(target_os = "macos")]
+    if let Some(GlobalShortcutBinding::MacDoubleCommand(side)) = shortcut {
+        let active = macos_double_command::register_startup_slot(app, slot, side)?;
+        return Ok(ShortcutRegistrationInfo::status(active, false));
+    }
+    register_global_shortcut(app, slot, shortcut)
+}
+
+fn unregister_global_shortcut(
+    app: &tauri::AppHandle,
+    slot: macos_double_command::ShortcutSlot,
+    shortcut: Option<GlobalShortcutBinding>,
 ) -> Result<(), String> {
-    let Some(shortcut) = shortcut else {
+    let Some(binding) = shortcut else {
         return Ok(());
     };
+
+    let shortcut = match binding {
+        GlobalShortcutBinding::Standard(shortcut) => shortcut,
+        #[cfg(target_os = "macos")]
+        GlobalShortcutBinding::MacDoubleCommand(_) => {
+            macos_double_command::set_slot(app, slot, None)?;
+            return Ok(());
+        }
+    };
+    let _ = slot;
 
     #[cfg(target_os = "windows")]
     if windows_main_shortcut::matches(shortcut) {
@@ -9946,14 +10067,14 @@ fn unregister_main_window_shortcut(
     Ok(())
 }
 
-fn configured_main_window_shortcut() -> Result<Option<Shortcut>, String> {
+fn configured_main_window_shortcut() -> Result<Option<GlobalShortcutBinding>, String> {
     let config = config::get();
-    parse_optional_shortcut(config.shortcut_keys.main_window.as_deref(), "唤起主窗口")
+    parse_optional_global_shortcut(config.shortcut_keys.main_window.as_deref(), "唤起主窗口")
 }
 
-fn configured_paste_queue_shortcut() -> Result<Option<Shortcut>, String> {
+fn configured_paste_queue_shortcut() -> Result<Option<GlobalShortcutBinding>, String> {
     let config = config::get();
-    parse_optional_shortcut(
+    parse_optional_global_shortcut(
         config.shortcut_keys.paste_queue_toggle.as_deref(),
         "开关粘贴队列",
     )
@@ -9973,7 +10094,11 @@ fn begin_main_shortcut_recording(app: tauri::AppHandle) -> Result<(), String> {
             None
         }
     };
-    unregister_main_window_shortcut(&app, current_shortcut)?;
+    unregister_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::MainWindow,
+        current_shortcut,
+    )?;
     #[cfg(target_os = "windows")]
     windows_main_shortcut::set_recording(true);
     Ok(())
@@ -9994,19 +10119,31 @@ fn end_main_shortcut_recording(app: tauri::AppHandle) -> Result<ShortcutRegistra
             None
         }
     };
-    register_main_window_shortcut(&app, current_shortcut)
+    register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::MainWindow,
+        current_shortcut,
+    )
 }
 
 #[tauri::command]
 fn begin_paste_queue_shortcut_recording(app: tauri::AppHandle) -> Result<(), String> {
-    unregister_main_window_shortcut(&app, configured_paste_queue_shortcut().unwrap_or(None))
+    unregister_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::PasteQueue,
+        configured_paste_queue_shortcut().unwrap_or(None),
+    )
 }
 
 #[tauri::command]
 fn end_paste_queue_shortcut_recording(
     app: tauri::AppHandle,
 ) -> Result<ShortcutRegistrationInfo, String> {
-    register_main_window_shortcut(&app, configured_paste_queue_shortcut().unwrap_or(None))
+    register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::PasteQueue,
+        configured_paste_queue_shortcut().unwrap_or(None),
+    )
 }
 
 #[tauri::command]
@@ -10015,22 +10152,35 @@ fn check_paste_queue_shortcut_registration(
     shortcut: String,
 ) -> Result<ShortcutRegistrationInfo, String> {
     validate_paste_queue_shortcut(Some(&shortcut))?;
-    let parsed = parse_optional_shortcut(Some(&shortcut), "开关粘贴队列")?;
-    let Some(parsed) = parsed else {
-        return Ok(ShortcutRegistrationInfo {
-            registered: false,
-            conflict: false,
-        });
+    let parsed = parse_optional_global_shortcut(Some(&shortcut), "开关粘贴队列")?;
+    let Some(binding) = parsed else {
+        return Ok(ShortcutRegistrationInfo::status(false, false));
+    };
+    let parsed = match binding {
+        GlobalShortcutBinding::Standard(shortcut) => shortcut,
+        #[cfg(target_os = "macos")]
+        GlobalShortcutBinding::MacDoubleCommand(_) => {
+            if !macos_double_command::has_accessibility_permission() {
+                return Ok(ShortcutRegistrationInfo::accessibility_required());
+            }
+            macos_double_command::try_activate_pending();
+            return Ok(ShortcutRegistrationInfo::status(true, false));
+        }
     };
     if app.global_shortcut().is_registered(parsed) {
-        return Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        });
+        return Ok(ShortcutRegistrationInfo::status(true, false));
     }
-    let info = register_main_window_shortcut(&app, Some(parsed))?;
+    let info = register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::PasteQueue,
+        Some(GlobalShortcutBinding::Standard(parsed)),
+    )?;
     if info.registered {
-        unregister_main_window_shortcut(&app, Some(parsed))?;
+        unregister_global_shortcut(
+            &app,
+            macos_double_command::ShortcutSlot::PasteQueue,
+            Some(GlobalShortcutBinding::Standard(parsed)),
+        )?;
     }
     Ok(info)
 }
@@ -10041,35 +10191,70 @@ fn check_main_shortcut_registration(
     shortcut: String,
 ) -> Result<ShortcutRegistrationInfo, String> {
     validate_main_window_shortcut(Some(shortcut.as_str()))?;
-    let parsed = parse_optional_shortcut(Some(shortcut.as_str()), "唤起主窗口")?;
-    let Some(shortcut) = parsed else {
-        return Ok(ShortcutRegistrationInfo {
-            registered: false,
-            conflict: false,
-        });
+    let parsed = parse_optional_global_shortcut(Some(shortcut.as_str()), "唤起主窗口")?;
+    let Some(binding) = parsed else {
+        return Ok(ShortcutRegistrationInfo::status(false, false));
+    };
+    let shortcut = match binding {
+        GlobalShortcutBinding::Standard(shortcut) => shortcut,
+        #[cfg(target_os = "macos")]
+        GlobalShortcutBinding::MacDoubleCommand(_) => {
+            if !macos_double_command::has_accessibility_permission() {
+                return Ok(ShortcutRegistrationInfo::accessibility_required());
+            }
+            macos_double_command::try_activate_pending();
+            return Ok(ShortcutRegistrationInfo::status(true, false));
+        }
     };
 
     #[cfg(target_os = "windows")]
     if windows_main_shortcut::matches(shortcut) {
         windows_main_shortcut::ensure_available(&app)?;
-        return Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        });
+        return Ok(ShortcutRegistrationInfo::status(true, false));
     }
 
     if app.global_shortcut().is_registered(shortcut) {
-        return Ok(ShortcutRegistrationInfo {
-            registered: true,
-            conflict: false,
-        });
+        return Ok(ShortcutRegistrationInfo::status(true, false));
     }
 
-    let info = register_main_window_shortcut(&app, Some(shortcut))?;
+    let info = register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::MainWindow,
+        Some(GlobalShortcutBinding::Standard(shortcut)),
+    )?;
     if info.registered {
-        unregister_main_window_shortcut(&app, Some(shortcut))?;
+        unregister_global_shortcut(
+            &app,
+            macos_double_command::ShortcutSlot::MainWindow,
+            Some(GlobalShortcutBinding::Standard(shortcut)),
+        )?;
     }
     Ok(info)
+}
+
+fn trigger_paste_queue_toggle_shortcut(app: &tauri::AppHandle) {
+    let request = PASTE_QUEUE_ACTIVATION
+        .lock()
+        .unwrap()
+        .toggle(paste_queue::is_active());
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = apply_paste_queue_activation(&app, request).await {
+            paste_queue::set_error(None, err);
+            paste_queue::emit_state(&app);
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn handle_macos_double_command_shortcut(
+    app: &tauri::AppHandle,
+    slot: macos_double_command::ShortcutSlot,
+) {
+    match slot {
+        macos_double_command::ShortcutSlot::MainWindow => toggle_clipboard_window(app),
+        macos_double_command::ShortcutSlot::PasteQueue => trigger_paste_queue_toggle_shortcut(app),
+    }
 }
 
 #[cfg(test)]
@@ -10230,6 +10415,66 @@ mod shortcut_policy_tests {
     fn rejects_unsupported_shortcut_keys_without_panicking() {
         assert!(validate_main_window_shortcut(Some("Alt+Dead")).is_err());
         assert!(validate_paste_as_text_shortcut(Some("Shift+Unidentified")).is_err());
+    }
+
+    #[test]
+    fn allows_double_command_global_shortcuts_only_on_macos_and_distinguishes_sides() {
+        assert!(
+            validate_main_window_shortcut_for_platform(Some("DoubleCommandLeft"), true, false)
+                .is_ok()
+        );
+        assert!(validate_main_window_shortcut_for_platform(
+            Some("DoubleCommandRight"),
+            true,
+            false
+        )
+        .is_ok());
+        assert!(validate_paste_queue_shortcut_for_platform(
+            Some("DoubleCommandRight"),
+            true,
+            false
+        )
+        .is_ok());
+
+        assert!(
+            validate_main_window_shortcut_for_platform(Some("DoubleCommandLeft"), false, true)
+                .is_err()
+        );
+        assert!(validate_paste_queue_shortcut_for_platform(
+            Some("DoubleCommandRight"),
+            false,
+            true
+        )
+        .is_err());
+        assert!(validate_paste_as_text_shortcut(Some("DoubleCommandLeft")).is_err());
+        assert!(validate_paste_as_text_shortcut(Some("DoubleCommandRight")).is_err());
+
+        assert_eq!(
+            shortcut_policy_key("DoubleCommandLeft"),
+            "double_command_left"
+        );
+        assert_eq!(
+            shortcut_policy_key("DoubleCommandRight"),
+            "double_command_right"
+        );
+        assert_ne!(
+            shortcut_policy_key("DoubleCommandLeft"),
+            shortcut_policy_key("DoubleCommandRight")
+        );
+
+        #[cfg(target_os = "macos")]
+        {
+            let mut distinct_sides = Config::default();
+            distinct_sides.shortcut_keys.main_window = Some("DoubleCommandLeft".to_string());
+            distinct_sides.shortcut_keys.paste_queue_toggle =
+                Some("DoubleCommandRight".to_string());
+            assert!(validate_shortcut_config(&distinct_sides).is_ok());
+
+            let mut same_side = Config::default();
+            same_side.shortcut_keys.main_window = Some("DoubleCommandLeft".to_string());
+            same_side.shortcut_keys.paste_queue_toggle = Some("doublecommandleft".to_string());
+            assert!(validate_shortcut_config(&same_side).is_err());
+        }
     }
 }
 
@@ -10645,7 +10890,7 @@ fn save_config(app: tauri::AppHandle, config: String) -> Result<SettingsSaveInfo
         &PathBuf::from(next_history_dir).join(HISTORY_ARCHIVE_DB),
     )
     .map_err(|err| err.to_string())?;
-    let previous_main_shortcut = match parse_optional_shortcut(
+    let previous_main_shortcut = match parse_optional_global_shortcut(
         previous_config.shortcut_keys.main_window.as_deref(),
         "当前唤起主窗口",
     ) {
@@ -10658,28 +10903,67 @@ fn save_config(app: tauri::AppHandle, config: String) -> Result<SettingsSaveInfo
             None
         }
     };
-    let next_main_shortcut = parse_optional_shortcut(
+    let next_main_shortcut = parse_optional_global_shortcut(
         config_struct.shortcut_keys.main_window.as_deref(),
         "唤起主窗口",
     )?;
-    let previous_paste_queue_shortcut = parse_optional_shortcut(
+    let previous_paste_queue_shortcut = match parse_optional_global_shortcut(
         previous_config.shortcut_keys.paste_queue_toggle.as_deref(),
         "当前粘贴队列",
-    )?;
-    let next_paste_queue_shortcut = parse_optional_shortcut(
+    ) {
+        Ok(shortcut) => shortcut,
+        Err(err) => {
+            error!(
+                "Ignoring invalid previous paste queue shortcut while saving config: {}",
+                err
+            );
+            None
+        }
+    };
+    let next_paste_queue_shortcut = parse_optional_global_shortcut(
         config_struct.shortcut_keys.paste_queue_toggle.as_deref(),
         "开关粘贴队列",
     )?;
+    #[cfg(target_os = "macos")]
+    {
+        let next_uses_double_command = matches!(
+            next_main_shortcut,
+            Some(GlobalShortcutBinding::MacDoubleCommand(_))
+        ) || matches!(
+            next_paste_queue_shortcut,
+            Some(GlobalShortcutBinding::MacDoubleCommand(_))
+        );
+        if next_uses_double_command && !macos_double_command::has_accessibility_permission() {
+            return Err(
+                "需要先在系统设置中授予辅助功能权限，才能设置双击 Command 快捷键".to_string(),
+            );
+        }
+    }
     let automatic_updates_enabled = config_struct.update_check_enabled;
     let next_theme_mode = config_struct.theme_mode.clone();
 
     // Release both old registrations before acquiring either new one. This keeps
     // swapping the two shortcuts from unregistering the first newly registered key.
-    unregister_main_window_shortcut(&app, previous_main_shortcut)?;
-    unregister_main_window_shortcut(&app, previous_paste_queue_shortcut)?;
-    let registration_info = register_main_window_shortcut(&app, next_main_shortcut)?;
-    let paste_queue_registration_info =
-        register_main_window_shortcut(&app, next_paste_queue_shortcut)?;
+    unregister_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::MainWindow,
+        previous_main_shortcut,
+    )?;
+    unregister_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::PasteQueue,
+        previous_paste_queue_shortcut,
+    )?;
+    let registration_info = register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::MainWindow,
+        next_main_shortcut,
+    )?;
+    let paste_queue_registration_info = register_global_shortcut(
+        &app,
+        macos_double_command::ShortcutSlot::PasteQueue,
+        next_paste_queue_shortcut,
+    )?;
     let startup_changed = if runtime_mode::is_portable() {
         previous_config.startup != config_struct.startup
     } else {
@@ -15734,16 +16018,7 @@ fn main() {
                         if let Some(s) = config.shortcut_keys.paste_queue_toggle {
                             if let Ok(parsed) = s.parse::<Shortcut>() {
                                 if shortcut == &parsed {
-                                    let request = PASTE_QUEUE_ACTIVATION.lock().unwrap().toggle(paste_queue::is_active());
-                                    let app = app.clone();
-                                    tauri::async_runtime::spawn(async move {
-                                        if let Err(err) =
-                                            apply_paste_queue_activation(&app, request).await
-                                        {
-                                            paste_queue::set_error(None, err);
-                                            paste_queue::emit_state(&app);
-                                        }
-                                    });
+                                    trigger_paste_queue_toggle_shortcut(&app);
                                 }
                             }
                         }
@@ -16072,19 +16347,33 @@ fn main() {
             if let Err(err) = sync_tray_visibility(app.handle(), config.display_tray_icon) {
                 error!("Failed to sync tray visibility at startup: {}", err);
             }
+            #[cfg(target_os = "macos")]
+            macos_double_command::install_handler(handle_macos_double_command_shortcut);
             if !local_acceptance_no_capture() {
                 if let Some(s) = config.shortcut_keys.main_window.clone() {
-                    match parse_optional_shortcut(Some(s.as_str()), "唤起主窗口") {
+                    match parse_optional_global_shortcut(Some(s.as_str()), "唤起主窗口") {
                         Ok(shortcut) => {
-                            let _ = register_main_window_shortcut(app.handle(), shortcut);
+                            if let Err(err) = register_startup_global_shortcut(
+                                app.handle(),
+                                macos_double_command::ShortcutSlot::MainWindow,
+                                shortcut,
+                            ) {
+                                log::warn!("Skipping startup main window shortcut: {}", err);
+                            }
                         }
                         Err(err) => error!("Skipping invalid startup shortcut: {}", err),
                     }
                 }
                 if let Some(s) = config.shortcut_keys.paste_queue_toggle.clone() {
-                    match parse_optional_shortcut(Some(s.as_str()), "开关粘贴队列") {
+                    match parse_optional_global_shortcut(Some(s.as_str()), "开关粘贴队列") {
                         Ok(shortcut) => {
-                            let _ = register_main_window_shortcut(app.handle(), shortcut);
+                            if let Err(err) = register_startup_global_shortcut(
+                                app.handle(),
+                                macos_double_command::ShortcutSlot::PasteQueue,
+                                shortcut,
+                            ) {
+                                log::warn!("Skipping startup paste queue shortcut: {}", err);
+                            }
                         }
                         Err(err) => error!("Skipping invalid paste queue shortcut: {}", err),
                     }
@@ -16387,6 +16676,8 @@ fn main() {
             }
             if matches!(&event, tauri::RunEvent::Exit) {
                 image_ocr::stop();
+                #[cfg(target_os = "macos")]
+                macos_double_command::shutdown();
                 #[cfg(all(target_os = "windows", feature = "winui"))]
                 if main_panel_mode::winui() {
                     winui_panel::shutdown();

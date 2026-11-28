@@ -2,8 +2,12 @@ import * as React from "react";
 import { ButtonBase, Stack, Switch } from "@mui/material";
 import { error } from "@tauri-apps/plugin-log";
 import {
+    DOUBLE_COMMAND_LEFT,
+    DOUBLE_COMMAND_RIGHT,
+    type DoubleCommandSide,
     formatShortcutLabel,
     getModifierDisplayLabel,
+    isDoubleCommandShortcut,
     isMacPlatform,
     isWindowsPlatform,
     resolveShortcutEventKey,
@@ -82,6 +86,25 @@ const MODIFIER_CODES = new Set([
     "AltLeft", "AltRight",
     "ShiftLeft", "ShiftRight",
 ]);
+const MAX_DOUBLE_COMMAND_HOLD_MS = 250;
+const MAX_DOUBLE_COMMAND_GAP_MS = 350;
+
+type DoubleCommandTapState =
+    | { phase: "idle" }
+    | { phase: "firstDown"; side: DoubleCommandSide; downAt: number }
+    | { phase: "firstUp"; side: DoubleCommandSide; upAt: number }
+    | { phase: "secondDown"; side: DoubleCommandSide; downAt: number };
+
+function getMacCommandSide(event: React.KeyboardEvent): DoubleCommandSide | null {
+    if (event.code === "MetaLeft") return "left";
+    if (event.code === "MetaRight") return "right";
+    if (event.key === "Meta") {
+        if (event.location === 1) return "left";
+        if (event.location === 2) return "right";
+    }
+    return null;
+}
+
 function getErrorText(errorValue: unknown): string {
     if (errorValue instanceof Error) return errorValue.message;
     if (typeof errorValue === "string") return errorValue;
@@ -92,6 +115,9 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     const quickInputModifier = getModifierDisplayLabel("alt");
 
     const validateMainWindowShortcut = (value: string, event?: React.KeyboardEvent) => {
+        if (isDoubleCommandShortcut(value)) {
+            return isMacPlatform() ? null : t("settings.shortcut.invalid");
+        }
         if (!hasShortcutModifier(value)) {
             return t("settings.shortcut.requiresModifier");
         }
@@ -107,6 +133,9 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     const validatePasteQueueShortcut = (value: string, event?: React.KeyboardEvent) => {
         const commonError = validateMainWindowShortcut(value, event);
         if (commonError) return commonError;
+        if (isDoubleCommandShortcut(value)) {
+            return null;
+        }
         const normalized = normalizeShortcutForPolicy(value);
         if (normalized === "ctrl+v" || normalized === "super+v") {
             return t("settings.shortcut.unsupportedSystem");
@@ -115,6 +144,9 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     };
 
     const validatePasteAsTextShortcut = (value: string, event?: React.KeyboardEvent) => {
+        if (isDoubleCommandShortcut(value)) {
+            return t("settings.shortcut.invalid");
+        }
         if (isReservedQuickInputShortcut(value) || isReservedQuickInputShortcutEvent(event)) {
             return t("settings.shortcut.quickInputConflict", { modifier: quickInputModifier });
         }
@@ -144,6 +176,7 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
                     <ShortcutItem
                         label={t("settings.shortcuts.main")}
                         value={config.shortcut_keys.main_window}
+                        allowMacDoubleCommand={isMacPlatform()}
                         nativeRecordingBridge={isWindowsPlatform() ? bridge : undefined}
                         onChange={(v) => handleShortcutChange('main_window', v)}
                         onRecordingStart={() => bridge.invoke('begin_main_shortcut_recording')}
@@ -155,6 +188,7 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
                     <ShortcutItem
                         label={t("settings.shortcuts.pasteQueue")}
                         value={config.shortcut_keys.paste_queue_toggle}
+                        allowMacDoubleCommand={isMacPlatform()}
                         onChange={(v) => handleShortcutChange('paste_queue_toggle', v)}
                         onRecordingStart={() => bridge.invoke('begin_paste_queue_shortcut_recording')}
                         onRecordingCancel={() => bridge.invoke('end_paste_queue_shortcut_recording')}
@@ -232,9 +266,10 @@ function FixedShortcutItem({ label, secondary, value }: { label: string, seconda
     );
 }
 
-function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordingStart, onRecordingCancel, checkRegistration, validate, t }: {
+function ShortcutItem({ label, value, allowMacDoubleCommand, nativeRecordingBridge, onChange, onRecordingStart, onRecordingCancel, checkRegistration, validate, t }: {
     label: string,
     value?: string,
+    allowMacDoubleCommand?: boolean,
     nativeRecordingBridge?: SettingsBridge,
     onChange: (v: string) => void | Promise<SettingsSaveInfo | null | void>,
     onRecordingStart?: () => void | Promise<unknown>,
@@ -250,6 +285,7 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
     const recordingActive = React.useRef(false);
     const saving = React.useRef(false);
     const nativeUnlisten = React.useRef<(() => void) | undefined>();
+    const doubleCommandTap = React.useRef<DoubleCommandTapState>({ phase: "idle" });
     const cancelRef = React.useRef(onRecordingCancel);
     cancelRef.current = onRecordingCancel;
     const labelId = React.useId();
@@ -278,6 +314,7 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
     const stopRecordingAndRestore = () => {
         session.current += 1;
         recordingActive.current = false;
+        doubleCommandTap.current = { phase: "idle" };
         nativeUnlisten.current?.();
         nativeUnlisten.current = undefined;
         setRecording(false);
@@ -297,6 +334,7 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
         if (recordingActive.current || saving.current) return;
         const currentSession = ++session.current;
         recordingActive.current = true;
+        doubleCommandTap.current = { phase: "idle" };
         setErrorMessage(null);
         void (async () => {
             if (nativeRecordingBridge) {
@@ -327,11 +365,34 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
         if (nativeRecordingBridge && e.keyCode === 0xE8) return;
 
         if (e.key === "Escape" || e.key === "Esc") {
+            doubleCommandTap.current = { phase: "idle" };
             setErrorMessage(null);
             stopRecordingAndRestore();
             return;
         }
 
+        if (allowMacDoubleCommand && (e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight")) {
+            if (e.repeat) return;
+            if (e.ctrlKey || e.altKey || e.shiftKey) {
+                doubleCommandTap.current = { phase: "idle" };
+                return;
+            }
+            const side = getMacCommandSide(e);
+            if (!side) {
+                doubleCommandTap.current = { phase: "idle" };
+                return;
+            }
+            const now = Date.now();
+            const current = doubleCommandTap.current;
+            if (current.phase === "firstUp" && current.side === side && now - current.upAt <= MAX_DOUBLE_COMMAND_GAP_MS) {
+                doubleCommandTap.current = { phase: "secondDown", side, downAt: now };
+            } else {
+                doubleCommandTap.current = { phase: "firstDown", side, downAt: now };
+            }
+            return;
+        }
+
+        doubleCommandTap.current = { phase: "idle" };
         if (shouldIgnoreShortcutEvent(e.nativeEvent)
             || MODIFIER_KEYS.has(e.key?.toUpperCase())
             || MODIFIER_CODES.has(e.code)) return;
@@ -344,6 +405,27 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
 
         const key = resolveShortcutEventKey(e.nativeEvent);
         saveShortcut(key ? [...modifiers, key].join('+') : null, e);
+    };
+
+    const handleKeyUp = (e: React.KeyboardEvent) => {
+        if (!allowMacDoubleCommand) return;
+        const side = getMacCommandSide(e);
+        if (!side) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const now = Date.now();
+        const current = doubleCommandTap.current;
+        if (current.phase === "firstDown" && current.side === side && now - current.downAt <= MAX_DOUBLE_COMMAND_HOLD_MS) {
+            doubleCommandTap.current = { phase: "firstUp", side, upAt: now };
+            return;
+        }
+        if (current.phase === "secondDown" && current.side === side && now - current.downAt <= MAX_DOUBLE_COMMAND_HOLD_MS) {
+            doubleCommandTap.current = { phase: "idle" };
+            saveShortcut(side === "left" ? DOUBLE_COMMAND_LEFT : DOUBLE_COMMAND_RIGHT, e);
+            return;
+        }
+        doubleCommandTap.current = { phase: "idle" };
     };
 
     const saveShortcut = (shortcut: string | null, event?: React.KeyboardEvent) => {
@@ -365,6 +447,10 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
         void Promise.resolve(checkRegistration?.(shortcut))
             .then(registrationInfo => {
                 if (session.current !== currentSession) return null;
+                if (registrationInfo?.requires_accessibility) {
+                    setErrorMessage(t("settings.shortcut.requiresAccessibility"));
+                    return null;
+                }
                 const conflictMessage = registrationInfo?.conflict ? t("settings.shortcut.occupiedConflict") : null;
                 return Promise.resolve(onChange(shortcut)).then(saveInfo => ({ conflictMessage, saveInfo }));
             })
@@ -388,7 +474,7 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
 
     const displayedValue = recording
         ? t("settings.shortcut.recording")
-        : formatShortcutLabel(value) || t("settings.shortcut.clickToSet");
+        : formatShortcutLabel(value, isMacPlatform(), t) || t("settings.shortcut.clickToSet");
 
     return (
         <SettingsRow
@@ -403,6 +489,7 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
                     aria-describedby={errorMessage ? errorId : undefined}
                     onClick={startRecording}
                     onKeyDown={recording ? handleKeyDown : undefined}
+                    onKeyUp={recording ? handleKeyUp : undefined}
                     onBlur={() => {
                         if (recordingActive.current && !saving.current) {
                             stopRecordingAndRestore();

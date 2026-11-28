@@ -16,6 +16,7 @@ The macOS implementation uses native platform APIs where required instead of for
 - Source app attribution via `NSWorkspace` (with Universal Clipboard remote-item detection).
 - Image OCR (editable side-by-side and searchable in history), saved-text editing (`F2`), favorites, tags, custom filter tabs, paste queue, and native `NSDraggingSession` external drag.
 - Active Space / fullscreen app support and Accessibility-guided automatic pasting (with manual `⌘ + V` fallback notice).
+- Left or right double-Command global shortcuts for the main panel and paste queue, including deferred activation after Accessibility permission is granted.
 - Developer ID signed and notarized DMG + `.app.tar.gz` updater releases, plus a separate sandboxed [Mac App Store build](../mac-app-store-build.md).
 
 ## Platform Areas
@@ -75,6 +76,8 @@ Validate global shortcut behavior with macOS accessibility/security constraints.
 
 When the main panel is shown from a global shortcut or menu-bar/tray action, vPaste should activate the macOS app, make the panel the key window, and keep clipboard cards clickable with the mouse immediately after wake.
 
+Settings can record a double tap of either Command key for the main panel or paste queue. The native event tap accepts only two taps on the same side, rejects modified or ordinary `Cmd+C`/`Cmd+V` sequences, and uses Accessibility permission to observe global input. If permission is granted after startup, the saved binding activates without being recorded again. Paste-as-text and non-macOS shortcuts retain their existing registration paths.
+
 ### Menu Bar
 
 macOS should use a menu bar item instead of Windows tray assumptions. Menu item labels and actions should map to:
@@ -121,6 +124,7 @@ At minimum, test:
 - Copy image from browser and screenshot tool.
 - Copy a file and a folder from Finder.
 - Open panel via global shortcut.
+- Record left and right double-Command shortcuts; verify same-side activation, rejection of mixed-side taps and ordinary Command chords, and deferred activation after granting Accessibility permission.
 - Click a clipboard card with the mouse immediately after opening the panel.
 - Navigate items with keyboard.
 - Preview text and images.

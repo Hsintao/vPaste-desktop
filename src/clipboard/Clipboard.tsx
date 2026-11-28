@@ -2016,7 +2016,7 @@ export default function Clipboard() {
         t,
     );
     const tutorialFilters = buildTutorialFilterTabs(tutorialPreviewTabs ?? customTabs, t);
-    const tutorialShortcutText = formatShortcutLabel(mainShortcut, tutorialPlatform === "mac");
+    const tutorialShortcutText = formatShortcutLabel(mainShortcut, tutorialPlatform === "mac", t);
 
     const contextMenuOptions = contextMenu
         ? buildContextMenuOptions(contextMenu.item, contextMenu.itemTags, contextMenu.colorOptions)

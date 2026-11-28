@@ -70,6 +70,13 @@ final class PanelOnboardingModel: ObservableObject {
       local("📁 File", "📁 文件"), local("🎨 Color", "🎨 颜色")][index]
   }
   var shortcut: String {
+    let normalized = state.shortcut.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if normalized == "doublecommandleft" || normalized == "double_command_left" {
+      return local("Left ⌘ ×2", "左 ⌘ ×2")
+    }
+    if normalized == "doublecommandright" || normalized == "double_command_right" {
+      return local("Right ⌘ ×2", "右 ⌘ ×2")
+    }
     let labels = ["alt": "Option", "control": "Ctrl", "ctrl": "Ctrl", "shift": "Shift",
       "command": "Command", "cmd": "Command", "meta": "Command", "super": "Command",
       "win": "Command", "windows": "Command", "enter": "Enter", "return": "Enter", "escape": "Esc", "esc": "Esc"]

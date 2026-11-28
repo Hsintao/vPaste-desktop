@@ -21,3 +21,22 @@ describe("Windows-key shortcut labels", () => {
         expect(formatShortcutLabel(`${modifier}+V`, true)).toBe("Command + V");
     });
 });
+
+describe("macOS double-Command shortcut labels", () => {
+    it("formats Left and Right double-Command with English defaults", () => {
+        expect(formatShortcutLabel("DoubleCommandLeft", true)).toBe("Left ⌘ ×2");
+        expect(formatShortcutLabel("DoubleCommandRight", true)).toBe("Right ⌘ ×2");
+    });
+
+    it("formats Left and Right double-Command using locale translations", () => {
+        const zh: Record<string, string> = {
+            "settings.shortcuts.key.doubleCommandLeft": "左 ⌘ ×2",
+            "settings.shortcuts.key.doubleCommandRight": "右 ⌘ ×2",
+        };
+        const tZh = (key: string) => zh[key] ?? key;
+        expect(formatShortcutLabel("DoubleCommandLeft", true, tZh)).toBe("左 ⌘ ×2");
+        expect(formatShortcutLabel("DoubleCommandRight", true, tZh)).toBe("右 ⌘ ×2");
+        // Falls back cleanly when translator echoes the key verbatim.
+        expect(formatShortcutLabel("DoubleCommandLeft", true, key => key)).toBe("Left ⌘ ×2");
+    });
+});

@@ -51,9 +51,20 @@ final class NativePanelOnboardingTests: XCTestCase {
     model.close()
   }
 
-  private func state(step: Int, revision: UInt64 = 1) -> PanelOnboardingState {
+  func testFormatsLocalizedDoubleCommandShortcuts() {
+    let leftZh = PanelOnboardingModel(state: state(step: 3, shortcut: "DoubleCommandLeft"), chinese: true, scale: 1)
+    let rightZh = PanelOnboardingModel(state: state(step: 3, shortcut: "DoubleCommandRight"), chinese: true, scale: 1)
+    let leftEn = PanelOnboardingModel(state: state(step: 3, shortcut: "DoubleCommandLeft"), chinese: false, scale: 1)
+    let rightEn = PanelOnboardingModel(state: state(step: 3, shortcut: "DoubleCommandRight"), chinese: false, scale: 1)
+    XCTAssertEqual(leftZh.shortcut, "左 ⌘ ×2")
+    XCTAssertEqual(rightZh.shortcut, "右 ⌘ ×2")
+    XCTAssertEqual(leftEn.shortcut, "Left ⌘ ×2")
+    XCTAssertEqual(rightEn.shortcut, "Right ⌘ ×2")
+  }
+
+  private func state(step: Int, revision: UInt64 = 1, shortcut: String = "Alt+V") -> PanelOnboardingState {
     PanelOnboardingState(id: 7, revision: revision, step: step,
-      filters: [true, true, true, true, false], shortcut: "Alt+V", assets: [:],
+      filters: [true, true, true, true, false], shortcut: shortcut, assets: [:],
       permissions: PanelOnboardingPermissions(background: .init(done: false), paste: .init(done: false)),
       motion: .standard)
   }

@@ -66,6 +66,7 @@ export interface SettingsSaveInfo {
 export interface ShortcutRegistrationInfo {
     registered: boolean;
     conflict: boolean;
+    requires_accessibility?: boolean;
 }
 
 export interface HistoryArchiveInfo {
