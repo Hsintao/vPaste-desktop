@@ -12,6 +12,7 @@ pub(super) fn from_config_with_opacity(config: &crate::config::Config, opacity: 
     "quickInput":config.quick_input_enabled,
     "tabSelection":config.tab_quick_select_enabled,
     "hoverPreview":config.hover_preview_enabled,
+    "linkAutoPreview":config.link_auto_preview,
     "backgroundOpacity":crate::panel_opacity::clamp(opacity),
     "plainShortcut":config.shortcut_keys.paste_into_plain_text.as_deref()
         .filter(|shortcut| !shortcut.is_empty()).unwrap_or("Shift+Enter"),
@@ -49,7 +50,7 @@ mod tests {
             data,
             json!({
             "retainSearch":false, "retainCategory":false, "retainPosition":false, "quickInput":true,
-            "tabSelection":true, "hoverPreview":false, "backgroundOpacity":35, "plainShortcut":"Shift+Enter"})
+            "tabSelection":true, "hoverPreview":false, "linkAutoPreview":true, "backgroundOpacity":35, "plainShortcut":"Shift+Enter"})
         );
     }
     #[test]
@@ -60,6 +61,7 @@ mod tests {
         config.quick_input_enabled = false;
         config.tab_quick_select_enabled = false;
         config.hover_preview_enabled = true;
+        config.link_auto_preview = false;
         config.clipboard_panel_opacity = 70;
         config.shortcut_keys.paste_into_plain_text = Some("Control+Shift+V".into());
         let mut data = from_config(&config);
@@ -67,7 +69,7 @@ mod tests {
         assert_eq!(
             data,
             json!({"retainSearch":true, "retainCategory":true, "retainPosition":false,
-            "quickInput":false, "tabSelection":false, "hoverPreview":true, "backgroundOpacity":70, "plainShortcut":"Control+Shift+V"})
+            "quickInput":false, "tabSelection":false, "hoverPreview":true, "linkAutoPreview":false, "backgroundOpacity":70, "plainShortcut":"Control+Shift+V"})
         );
         for shortcut in [None, Some(String::new())] {
             config.shortcut_keys.paste_into_plain_text = shortcut;

@@ -1503,11 +1503,13 @@ async fn query_card(
             }
             crate::clipboard::item::ItemType::Link => {
                 let parts = item.content.split("|||").collect::<Vec<_>>();
-                if let Some(path) = parts
-                    .get(1)
-                    .filter(|path| std::path::Path::new(**path).is_absolute())
-                {
-                    media_path = Some(path.to_string());
+                if crate::config::get().link_auto_preview {
+                    if let Some(path) = parts
+                        .get(1)
+                        .filter(|path| std::path::Path::new(**path).is_absolute())
+                    {
+                        media_path = Some(path.to_string());
+                    }
                 }
                 let title = parts.get(2).filter(|title| !title.is_empty()).copied();
                 display_subtitle = parts.first().copied().unwrap_or("").to_string();

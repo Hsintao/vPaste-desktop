@@ -106,4 +106,13 @@ describe("WinUI complete native presentation", () => {
         contains(tags, "TextBlock count");
         contains(tags, "EmptyState(");
     });
+
+    it("hides the link media placeholder when linkAutoPreview is disabled", () => {
+        const panel = native("WinUiPanel.cpp");
+        const behavior = readFileSync(resolve("src-tauri/src/winui_panel/behavior.rs"), "utf8");
+        contains(behavior, '"linkAutoPreview":config.link_auto_preview');
+        contains(panel, 'next.linkAutoPreview = data.GetNamedBoolean(L"linkAutoPreview", true);');
+        contains(panel, 'const bool showLinkMedia = row.itemType == L"Link" && g_behavior.linkAutoPreview;');
+        contains(panel, 'const bool compactLink = row.itemType == L"Link" && !g_behavior.linkAutoPreview;');
+    });
 });

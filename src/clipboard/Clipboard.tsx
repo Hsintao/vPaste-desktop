@@ -276,6 +276,7 @@ export default function Clipboard() {
     }, []);
 
     const [animationState, setAnimationState] = useState<'hidden' | 'parked' | 'entering' | 'entered' | 'exiting'>('entered');
+    const [linkAutoPreview, setLinkAutoPreview] = useState(true);
     const containerRef = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         if (containerRef.current) containerRef.current.inert = animationState === "parked";
@@ -1129,6 +1130,7 @@ export default function Clipboard() {
             hideAltHints();
         }
         tabQuickSelectEnabledRef.current = preferences.tabQuickSelectEnabled;
+        setLinkAutoPreview(preferences.linkAutoPreview);
     };
 
     const synchronizeClipboardHistory = async (isCurrent: () => boolean) => {
@@ -1393,9 +1395,11 @@ export default function Clipboard() {
                 if (Object.keys(config).length > 0) {
                     clipboardBehaviorConfigRef.current ??= config;
                 }
+                const effectiveConfig = clipboardBehaviorConfigRef.current ?? config;
                 if (retainLastPositionRef.current === null) {
-                    retainLastPositionRef.current = Boolean((clipboardBehaviorConfigRef.current ?? config).retain_last_position);
+                    retainLastPositionRef.current = Boolean(effectiveConfig.retain_last_position);
                 }
+                setLinkAutoPreview(effectiveConfig.link_auto_preview !== false);
             });
             initializeTutorial();
         },
@@ -2393,6 +2397,7 @@ export default function Clipboard() {
                                                         : undefined}
                                                     filterMotionIndex={index}
                                                     mediaPlaybackReady={animationState === 'entered'}
+                                                    linkAutoPreview={linkAutoPreview}
                                                     t={t}
                                                     onContextMenu={openClipboardContextMenu}
                                                     onActivate={activateClipboardCard}

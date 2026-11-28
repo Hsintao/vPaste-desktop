@@ -20,6 +20,7 @@ struct PanelConfiguration: Decodable {
   let scale: Double
   let mousePasteMode: String
   let hoverPreviewEnabled: Bool
+  var linkAutoPreview: Bool? = nil
   let tabQuickSelectEnabled: Bool
   var quickInputEnabled: Bool? = nil
   var pasteAsTextShortcut: String? = nil
@@ -34,6 +35,7 @@ struct PanelConfiguration: Decodable {
   var chinese: Bool { language == "Chinese" || language.hasPrefix("zh") }
   var resolvedBackgroundOpacity: Double { min(1, max(0, backgroundOpacity ?? 0.35)) }
   var isQuickInputEnabled: Bool { quickInputEnabled ?? true }
+  var isLinkAutoPreviewEnabled: Bool { linkAutoPreview ?? true }
   var resolvedPasteAsTextShortcut: String {
     let trimmed = pasteAsTextShortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return trimmed.isEmpty ? "Shift+Enter" : trimmed
