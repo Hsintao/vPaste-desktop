@@ -14,67 +14,20 @@ winrt::Windows::Foundation::IAsyncAction NextNativeFrame();
 
 namespace vpaste::winui {
 
-// Card-only viewport. Readers retain the interactive RenderRichContent surface.
+// Card-only non-interactive clipped viewport. Readers retain the interactive RenderRichContent surface.
 class AutoScrollCardPreview : public std::enable_shared_from_this<AutoScrollCardPreview> {
-    winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer phaseTimer_{nullptr};
-    bool active_ = false, visible_ = false, motionEnabled_ = false;
-    bool toBottom_ = true, resetOnLoad_ = false;
-    double overflow_ = 0;
-    std::int32_t request_ = -1;
+    bool resetOnLoad_ = false;
 
-    static winrt::Windows::Foundation::TimeSpan Duration(double seconds) {
-        return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>{seconds});
-    }
-    std::int32_t Scroll(double offset, bool animate) {
+    void ResetToTop() {
         using namespace winrt::Microsoft::UI::Xaml::Controls;
-        return viewport.ScrollTo(0, offset, ScrollingScrollOptions{
-            animate ? ScrollingAnimationMode::Enabled : ScrollingAnimationMode::Disabled,
-            ScrollingSnapPointsMode::Ignore});
-    }
-    void Schedule(bool toBottom, double delay) {
-        toBottom_ = toBottom;
-        if (!phaseTimer_) {
-            phaseTimer_ = viewport.DispatcherQueue().CreateTimer();
-            phaseTimer_.IsRepeating(false);
-            phaseTimer_.Tick([weak = weak_from_this()](auto const &sender, auto const &) {
-                if (const auto self = weak.lock(); self && self->phaseTimer_ == sender) {
-                    self->request_ = self->Scroll(self->toBottom_ ? self->overflow_ : 0, true);
-                    if (self->request_ < 0) self->Stop();
-                }
-            });
-        }
-        phaseTimer_.Interval(Duration(delay));
-        phaseTimer_.Start();
-    }
-    void SetScrollAnimation(winrt::Microsoft::UI::Xaml::Controls::ScrollingScrollAnimationStartingEventArgs const &args) {
-        if (request_ < 0 || args.CorrelationId() != request_) return;
-        const auto animation = args.Animation().try_as<winrt::Microsoft::UI::Composition::Vector3KeyFrameAnimation>();
-        if (!animation) return;
-        const auto end = args.EndPosition();
-        const auto compositor = animation.Compositor();
-        const auto &timing = CachedMotionTiming();
-        if (toBottom_) {
-            animation.Duration(Duration(std::clamp(overflow_ * timing.cardPreviewSecondsPerDip,
-                timing.cardPreviewMinDuration, timing.cardPreviewMaxDuration)));
-            animation.InsertKeyFrame(1, {end.x, end.y, 0}, compositor.CreateLinearEasingFunction());
+        if (!viewport.IsLoaded()) {
+            resetOnLoad_ = true;
             return;
         }
-        animation.Duration(Duration(timing.durationFast));
-        const auto &curve = timing.easingStandard;
-        animation.InsertKeyFrame(1, {end.x, end.y, 0}, compositor.CreateCubicBezierEasingFunction(
-            {curve[0], curve[1]}, {curve[2], curve[3]}));
-    }
-    void Refresh() {
-        if (!active_ || !visible_ || !viewport.IsLoaded() || !motionEnabled_ || viewport.ViewportHeight() <= 0) {
-            Stop(); return;
-        }
-        const auto overflow = viewport.ScrollableHeight();
-        if (overflow_ > 0 && std::abs(overflow_ - overflow) < 0.5) return;
-        Stop();
-        const auto &timing = CachedMotionTiming();
-        if (overflow <= timing.cardPreviewOverflowThreshold) return;
-        overflow_ = overflow;
-        Schedule(true, timing.cardPreviewDelay);
+        resetOnLoad_ = false;
+        (void)viewport.ScrollTo(0, 0, ScrollingScrollOptions{
+            ScrollingAnimationMode::Disabled,
+            ScrollingSnapPointsMode::Ignore});
     }
 public:
     winrt::Microsoft::UI::Xaml::Controls::ScrollView viewport;
@@ -86,55 +39,29 @@ public:
         self->viewport.ContentOrientation(ScrollingContentOrientation::Vertical);
         self->viewport.HorizontalScrollMode(ScrollingScrollMode::Disabled);
         self->viewport.HorizontalScrollBarVisibility(ScrollingScrollBarVisibility::Hidden);
-        self->viewport.VerticalScrollMode(ScrollingScrollMode::Enabled);
+        self->viewport.VerticalScrollMode(ScrollingScrollMode::Disabled);
         self->viewport.VerticalScrollBarVisibility(ScrollingScrollBarVisibility::Hidden);
         self->viewport.ZoomMode(ScrollingZoomMode::Disabled);
         self->viewport.IsTabStop(false);
         self->viewport.IsHitTestVisible(false);
-        // The scroll presenter moves content within its viewport. Do not
-        // animate the text element independently of that clipping boundary.
+        // Clip card text to the fixed viewport boundary without scrolling.
         const Media::RectangleGeometry clip;
         self->viewport.Clip(clip);
         const auto weak = std::weak_ptr<AutoScrollCardPreview>{self};
         self->viewport.Loaded([weak](auto const &, auto const &) {
-            if (auto s = weak.lock()) {
-                if (std::exchange(s->resetOnLoad_, false)) (void)s->Scroll(0, false);
-                s->Refresh();
-            }
+            if (auto s = weak.lock(); s && s->resetOnLoad_) s->ResetToTop();
         });
-        self->viewport.ScrollAnimationStarting([weak](auto const &, auto const &args) {
-            if (auto s = weak.lock()) s->SetScrollAnimation(args);
-        });
-        self->viewport.ScrollCompleted([weak](auto const &, auto const &args) {
-            if (auto s = weak.lock(); s && s->request_ >= 0 && args.CorrelationId() == s->request_) {
-                s->request_ = -1;
-                const auto &timing = CachedMotionTiming();
-                s->Schedule(!s->toBottom_, s->toBottom_ ? timing.cardPreviewBottomPause : timing.cardPreviewRestartPause);
-            }
-        });
-        self->viewport.Unloaded([weak](auto const &, auto const &) { if (auto s = weak.lock()) s->Stop(); });
-        self->viewport.SizeChanged([weak, clip](auto const &, SizeChangedEventArgs const &args) {
+        self->viewport.SizeChanged([clip](auto const &, SizeChangedEventArgs const &args) {
             const auto size = args.NewSize();
             clip.Rect({0, 0, size.Width, size.Height});
-            if (auto s = weak.lock()) s->Refresh();
         });
-        self->viewport.ExtentChanged([weak](auto const &, auto const &) { if (auto s = weak.lock()) s->Refresh(); });
         return self;
     }
-    ~AutoScrollCardPreview() { if (phaseTimer_) phaseTimer_.Stop(); }
-    void Stop() {
-        if (phaseTimer_) { phaseTimer_.Stop(); phaseTimer_ = nullptr; }
-        request_ = -1;
-        if (std::exchange(overflow_, 0) <= 0) return;
-        resetOnLoad_ = !viewport.IsLoaded();
-        if (!resetOnLoad_) (void)Scroll(0, false);
-    }
-    void SetActive(bool active, bool visible, bool motionEnabled = NativeAnimationsEnabled()) {
-        active_ = active; visible_ = visible; motionEnabled_ = motionEnabled; Refresh();
-    }
-    void ContentChanged() { Stop(); Refresh(); }
+    void Stop() { ResetToTop(); }
+    void SetActive(bool, bool, bool = NativeAnimationsEnabled()) { ResetToTop(); }
+    void ContentChanged() { ResetToTop(); }
 #ifdef _DEBUG
-    bool Animating() const { return overflow_ > 0; }
+    bool Animating() const { return false; }
 #endif
 };
 
@@ -262,10 +189,12 @@ inline winrt::Windows::Foundation::IAsyncAction TestCardPreviewControls(
         std::abs(shown.Rect().Width - 164) < 0.5 && std::abs(shown.Rect().Height - 92) < 0.5 ? S_OK : E_FAIL);
     preview->SetActive(false, true, true);
     winrt::check_hresult(!preview->Animating() && !preview->viewport.IsHitTestVisible() &&
-        preview->viewport.VerticalScrollBarVisibility() == ScrollingScrollBarVisibility::Hidden ? S_OK : E_FAIL);
+        preview->viewport.VerticalScrollBarVisibility() == ScrollingScrollBarVisibility::Hidden &&
+        preview->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
     preview->SetActive(true, true, true);
     stage = 2561;
-    winrt::check_hresult(preview->Animating() && text.ActualHeight() > preview->viewport.ViewportHeight() + 8 ? S_OK : E_FAIL);
+    winrt::check_hresult(!preview->Animating() && preview->viewport.VerticalOffset() <= 0.5 &&
+        text.ActualHeight() > preview->viewport.ViewportHeight() + 8 ? S_OK : E_FAIL);
     preview->SetActive(true, true, false);
     stage = 2562;
     winrt::check_hresult(!preview->Animating() && preview->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
@@ -273,8 +202,7 @@ inline winrt::Windows::Foundation::IAsyncAction TestCardPreviewControls(
     stage = 2563;
     winrt::check_hresult(!preview->Animating() ? S_OK : E_FAIL);
     preview->SetActive(true, true, true); fixture.Child(nullptr);
-    // IsLoaded can clear before the queued Unloaded handler stops animation.
-    for (int frame = 0; frame < 10 && (preview->viewport.IsLoaded() || preview->Animating()); ++frame) co_await NextNativeFrame();
+    for (int frame = 0; frame < 10 && preview->viewport.IsLoaded(); ++frame) co_await NextNativeFrame();
     stage = 2564;
     winrt::check_hresult(!preview->viewport.IsLoaded() && !preview->Animating() ? S_OK : E_FAIL);
     stage = 257;

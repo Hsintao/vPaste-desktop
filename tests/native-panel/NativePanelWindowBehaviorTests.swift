@@ -38,6 +38,69 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
     XCTAssertEqual(activated, 0, "A drag must not also trigger the paste click")
   }
 
+  func testCardHoverDoesNotAutoScrollTextWhilePreservingHoverCallbacks() throws {
+    _ = NSApplication.shared
+    let richLines = (1...24).map { "Line \($0) Antigravity Tools.app" }.joined(separator: "\n")
+    let richCard = PanelCard(
+      hash: "hover-rich", itemType: "Text", text: richLines, source: "Antigravity",
+      sourceIcon: "", remote: false, time: 0, color: "", favorite: false, tags: [], assetPath: "",
+      animationPath: "", dimensions: "", mediaWidth: 0, mediaHeight: 0, displayTitle: "",
+      displaySubtitle: "", displaySymbol: "", fileFormat: "", isGif: false,
+      rich: [
+        PanelBlock(
+          runs: [
+            PanelRun(
+              text: richLines, bold: false, italic: false, underline: false, mono: true,
+              color: "", background: "", size: 13, image: "")
+          ],
+          rows: [])
+      ])
+    let plainCard = PanelCard(
+      hash: "hover-plain", itemType: "Text", text: richLines, source: "Notes",
+      sourceIcon: "", remote: false, time: 0, color: "", favorite: false, tags: [], assetPath: "",
+      animationPath: "", dimensions: "", mediaWidth: 0, mediaHeight: 0, displayTitle: "",
+      displaySubtitle: "", displaySymbol: "", fileFormat: "", isGif: false, rich: [])
+
+    let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+      with: .mouseEntered, location: NSPoint(x: 40, y: 80), modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+    let exit = try XCTUnwrap(NSEvent.enterExitEvent(
+      with: .mouseExited, location: NSPoint(x: 40, y: 80), modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 2, trackingNumber: 1, userData: nil))
+
+    for card in [richCard, plainCard] {
+      let view = PanelCardView(frame: NSRect(x: 0, y: 0, width: 220, height: 230))
+      view.configure(card, placeholder: "", media: PanelMedia(), scale: 1, chinese: false,
+        query: "", selected: false)
+      view.needsLayout = true
+      view.layoutSubtreeIfNeeded()
+      defer { view.releaseContent() }
+
+      let textScroll = try XCTUnwrap(descendants(of: view).first { $0 is NSScrollView } as? NSScrollView)
+      var entered = 0
+      var left = 0
+      view.hoverEntered = { entered += 1 }
+      view.hoverLeft = { left += 1 }
+
+      view.mouseEntered(with: enter)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+      XCTAssertEqual(entered, 1, "Hovering a card must still notify hoverEntered")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01,
+        "Hovering overflowing text must not auto-scroll the card viewport")
+
+      view.mouseExited(with: exit)
+      XCTAssertEqual(left, 1, "Leaving a card must still notify hoverLeft")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01)
+
+      view.queueSelectionMode = true
+      view.mouseEntered(with: enter)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      XCTAssertEqual(entered, 1, "Queue selection mode must still suppress hoverEntered")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01)
+    }
+  }
+
   func testFilterEntryMotionUsesWebViewSpringAndStagger() throws {
     try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     let view = PanelCardView(frame: NSRect(x: 0, y: 0, width: 220, height: 230))

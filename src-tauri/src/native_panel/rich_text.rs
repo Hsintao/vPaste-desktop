@@ -98,6 +98,60 @@ fn class_styles(document: &Html) -> HashMap<String, Vec<(String, String)>> {
     }
     result
 }
+fn in_preformatted(el: ElementRef<'_>) -> bool {
+    el.value().name() == "pre"
+        || el
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|parent| parent.value().name() == "pre")
+}
+
+fn push_text_node(
+    el: ElementRef<'_>,
+    text: &str,
+    style: &Run,
+    runs: &mut Vec<Run>,
+    budget: &mut Budget,
+) {
+    if !in_preformatted(el) && text.chars().all(char::is_whitespace) && text.contains('\n') {
+        if runs.is_empty()
+            || runs
+                .last()
+                .is_some_and(|run| run.text.ends_with('\n') || run.text.ends_with(' '))
+        {
+            return;
+        }
+        let mut r = style.clone();
+        r.text = " ".into();
+        add(runs, r, budget);
+        return;
+    }
+    let mut r = style.clone();
+    r.text = text.to_string();
+    add(runs, r, budget);
+}
+
+fn trim_trailing_newlines(runs: &mut Vec<Run>) {
+    while let Some(last) = runs.last_mut() {
+        if !last.image.is_empty() {
+            break;
+        }
+        let trimmed = last.text.trim_end_matches(['\n', '\r']);
+        if trimmed.is_empty() {
+            if last.text.chars().all(char::is_whitespace) {
+                runs.pop();
+            } else {
+                break;
+            }
+        } else {
+            if trimmed.len() != last.text.len() {
+                last.text.truncate(trimmed.len());
+            }
+            break;
+        }
+    }
+}
+
 fn add(runs: &mut Vec<Run>, mut run: Run, budget: &mut Budget) {
     if budget.chars >= 16_384 || budget.runs >= 512 {
         return;
@@ -293,9 +347,7 @@ fn walk(
         }
         match child.value() {
             Node::Text(text) => {
-                let mut r = style.clone();
-                r.text = text.text.to_string();
-                add(runs, r, budget);
+                push_text_node(el, &text.text, &style, runs, budget);
             }
             Node::Element(_) => {
                 if let Some(child) = ElementRef::wrap(child) {
@@ -305,7 +357,10 @@ fn walk(
             _ => {}
         }
     }
-    if matches!(name, "p" | "div" | "li" | "pre" | "h1" | "h2" | "h3" | "tr") {
+    if matches!(name, "p" | "div" | "li" | "pre" | "h1" | "h2" | "h3" | "tr")
+        && !runs.is_empty()
+        && runs.last().is_some_and(|run| !run.text.ends_with('\n'))
+    {
         let mut r = style;
         r.text = "\n".into();
         add(runs, r, budget);
@@ -332,6 +387,7 @@ fn blocks(
     }
     let table_selector = Selector::parse("table").unwrap();
     if name == "table" {
+        trim_trailing_newlines(pending);
         if !pending.is_empty() {
             result.push(Block {
                 runs: std::mem::take(pending),
@@ -396,6 +452,7 @@ fn blocks(
                 }
                 let mut runs = Vec::new();
                 walk(cell, &inherited, &mut runs, budget, render, depth + 1);
+                trim_trailing_newlines(&mut runs);
                 cells.push(runs);
             }
             if budget.windows {
@@ -415,9 +472,7 @@ fn blocks(
         for child in el.children() {
             match child.value() {
                 Node::Text(text) => {
-                    let mut run = inherited.clone();
-                    run.text = text.text.to_string();
-                    add(pending, run, budget);
+                    push_text_node(el, &text.text, &inherited, pending, budget);
                 }
                 Node::Element(_) => {
                     if let Some(child) = ElementRef::wrap(child) {
@@ -469,6 +524,7 @@ fn convert_impl(render: &RichRenderPayload, windows: bool) -> Vec<Block> {
         render,
         0,
     );
+    trim_trailing_newlines(&mut runs);
     if !runs.is_empty() {
         result.push(Block {
             runs,
@@ -482,6 +538,38 @@ fn convert_impl(render: &RichRenderPayload, windows: bool) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_block_wrappers_do_not_produce_trailing_blank_lines() {
+        let render = RichRenderPayload {
+            html: "<div>\n  <div>\n    <div>\n      <pre><code>open -a \"Antigravity Tools.app\"\n</code></pre>\n    </div>\n  </div>\n</div>"
+                .into(),
+            resources: Vec::new(),
+        };
+        let blocks = convert(&render);
+        let text: String = blocks
+            .iter()
+            .flat_map(|b| &b.runs)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(text, "open -a \"Antigravity Tools.app\"");
+    }
+
+    #[test]
+    fn paragraphs_keep_internal_line_breaks_and_pre_keeps_indentation() {
+        let render = RichRenderPayload {
+            html: "<div>\n  <p>First</p>\n  <p>Second</p>\n  <pre><code>fn main() {\n    let x = 1;\n}</code></pre>\n</div>"
+                .into(),
+            resources: Vec::new(),
+        };
+        let blocks = convert(&render);
+        let text: String = blocks
+            .iter()
+            .flat_map(|b| &b.runs)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(text, "First\nSecond\nfn main() {\n    let x = 1;\n}");
+    }
 
     #[test]
     fn tables_do_not_drop_surrounding_text_or_later_tables() {

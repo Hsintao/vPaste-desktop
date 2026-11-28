@@ -59,21 +59,20 @@ describe("card, queue and developer reference parity", () => {
         expect(window).toContain("case WM_MOUSEACTIVATE: return MA_NOACTIVATE;");
         expect(window).toContain("DwmExtendFrameIntoClientArea");
     });
-    it("automatically scrolls card text without changing reader scroll behavior", () => {
+    it("keeps card text pinned to the top without changing reader scroll behavior", () => {
         const panel = native("WinUiPanel.cpp");
         expect(panel).toContain("AutoScrollCardPreview");
         expect(panel).toContain("UpdateCardPreviewMotion()");
         expect(panel).toContain("SetCardRichContent(");
         expect(native("WinUiRichContent.cpp")).toContain("viewport.VerticalScrollMode(ScrollMode::Enabled)");
     });
-    it("animates native card scroll offsets within the fixed viewport and ignores retired operations", () => {
+    it("clips native card previews to the fixed viewport without auto-scrolling", () => {
         const preview = native("WinUiCardPreview.h").split("class CardRecordTags")[0];
         expect(preview).toContain("self->viewport.Clip(clip)");
         expect(preview).toContain("const auto size = args.NewSize()");
         expect(preview).toContain("clip.Rect({0, 0, size.Width, size.Height})");
-        expect(preview).toContain("viewport.ScrollTo(");
-        expect(preview).toContain("ScrollCompleted(");
-        expect(preview).toContain("args.CorrelationId()");
+        expect(preview).toContain("VerticalScrollMode(ScrollingScrollMode::Disabled)");
+        expect(preview).not.toContain("phaseTimer_");
         expect(preview).not.toContain("content_.StartAnimation(");
     });
     it("renders individual record-tag pills in a non-interactive clipped track", () => {

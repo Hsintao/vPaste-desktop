@@ -219,7 +219,6 @@ final class PanelCardView: NSView, NSDraggingSource {
   private var headerGradientEnd: NSColor?
   private var richDark = false
   private var tracking: NSTrackingArea?
-  private var hoverTimer: Timer?
   private let gif = PanelGIF()
   private var down: NSEvent?
   private var dragging = false
@@ -859,8 +858,6 @@ final class PanelCardView: NSView, NSDraggingSource {
     hoverEntered = nil
     hoverLeft = nil
     gif.stop()
-    hoverTimer?.invalidate()
-    hoverTimer = nil
     card = nil
     window?.invalidateCursorRects(for: self)
     image.image = nil
@@ -892,29 +889,9 @@ final class PanelCardView: NSView, NSDraggingSource {
   }
   override func mouseEntered(with event: NSEvent) {
     if !queueSelectionMode { hoverEntered?() }
-    hoverTimer?.invalidate()
-    hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self, !self.textScroll.isHidden, let layout = self.text.layoutManager,
-          let container = self.text.textContainer
-        else { return }
-        layout.ensureLayout(for: container)
-        let height = layout.usedRect(for: container).height + 8
-        self.text.setFrameSize(
-          NSSize(
-            width: self.textScroll.bounds.width, height: max(height, self.textScroll.bounds.height))
-        )
-        let maxY = max(0, height - self.textScroll.contentView.bounds.height)
-        let y = min(maxY, self.textScroll.contentView.bounds.minY + 0.7)
-        self.textScroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-      }
-    }
   }
   override func mouseExited(with event: NSEvent) {
     hoverLeft?()
-    hoverTimer?.invalidate()
-    hoverTimer = nil
-    textScroll.contentView.scroll(to: .zero)
   }
   override func mouseDown(with event: NSEvent) {
     down = event

@@ -10009,31 +10009,27 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
         g_panel.rows[1].pointerOver = hover == 1;
         UpdateCardPreviewMotion();
     };
-    const auto moving = [](std::shared_ptr<vpaste::winui::AutoScrollCardPreview> preview)
+    const auto stationary = [](std::shared_ptr<vpaste::winui::AutoScrollCardPreview> preview)
         -> winrt::Windows::Foundation::IAsyncOperation<bool> {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
         do {
             co_await NextNativeFrame();
-            if (preview->viewport.VerticalOffset() >= 32) co_return true;
+            if (preview->Animating() || preview->viewport.VerticalOffset() > 0.5) co_return false;
         } while (std::chrono::steady_clock::now() < deadline);
-        co_return false;
+        co_return true;
     };
     move(0, 0);
     stage = 2581;
-    const bool firstMoves = co_await moving(a);
-    move(1, 0); // The selected card can still be active when a neighbor is hovered.
+    const bool firstStill = co_await stationary(a);
+    move(1, 0);
     stage = 2582;
-    const bool neighborMoves = co_await moving(b);
-    const bool overlap = a->viewport.VerticalOffset() > 0 && a->Animating();
+    const bool neighborStill = co_await stationary(b);
     move(1, 1);
-    for (int frame = 0; frame < 12 && a->viewport.VerticalOffset() > 0.5; ++frame) co_await NextNativeFrame();
-    const bool firstRetired = !a->Animating() && a->viewport.VerticalOffset() <= 0.5;
-    move(0, 1);
-    stage = 2583;
-    const bool returnMoves = co_await moving(a);
-    std::fprintf(stderr, "WinUI card scroll switch: first=%d neighbor=%d overlap=%d retired=%d return=%d\n",
-        firstMoves, neighborMoves, overlap, firstRetired, returnMoves);
-    winrt::check_hresult(firstMoves && neighborMoves && overlap && firstRetired && returnMoves ? S_OK : E_FAIL);
+    const bool bothStill = !a->Animating() && a->viewport.VerticalOffset() <= 0.5 &&
+        !b->Animating() && b->viewport.VerticalOffset() <= 0.5;
+    std::fprintf(stderr, "WinUI card preview stationary: first=%d neighbor=%d both=%d\n",
+        firstStill, neighborStill, bothStill);
+    winrt::check_hresult(firstStill && neighborStill && bothStill ? S_OK : E_FAIL);
     stage = 2584;
     Media::Imaging::RenderTargetBitmap bitmap;
     co_await bitmap.RenderAsync(g_panel.root);
@@ -10062,7 +10058,7 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
             if (y >= top && y < bottom) ++inside;
             else if (y < top - 1 || y > bottom) ++outside;
         }
-        std::fprintf(stderr, "WinUI moving card pixels: offset=%.1f body=(%.1f,%.1f) header=(%.1f,%.1f) inside=%d outside=%d\n",
+        std::fprintf(stderr, "WinUI clipped card pixels: offset=%.1f body=(%.1f,%.1f) header=(%.1f,%.1f) inside=%d outside=%d\n",
             viewport.VerticalOffset(), body.Y, body.Height, header.Y, header.Height, inside, outside);
         winrt::check_hresult(body.Y + 0.5 >= header.Y + header.Height && inside > 0 && outside == 0 ? S_OK : E_FAIL);
     }
@@ -10072,26 +10068,8 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
     }
     move(-1, -1);
     stage = 2585;
-    const auto quietUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
-    do { co_await NextNativeFrame(); } while (std::chrono::steady_clock::now() < quietUntil);
     winrt::check_hresult(!a->Animating() && !b->Animating() &&
         a->viewport.VerticalOffset() <= 0.5 && b->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
-
-    move(0, 0);
-    stage = 2586;
-    const auto bottom = a->viewport.ScrollableHeight();
-    const auto loopUntil = std::chrono::steady_clock::now() + std::chrono::seconds(8);
-    bool reachedBottom = false, returnedToTop = false, restarted = false;
-    do {
-        co_await NextNativeFrame();
-        const auto offset = a->viewport.VerticalOffset();
-        reachedBottom |= offset >= bottom - 1;
-        returnedToTop |= reachedBottom && offset <= 0.5;
-        restarted = returnedToTop && offset > 8;
-    } while (!restarted && std::chrono::steady_clock::now() < loopUntil);
-    std::fprintf(stderr, "WinUI card scroll loop: bottom=%d top=%d restarted=%d\n", reachedBottom, returnedToTop, restarted);
-    winrt::check_hresult(restarted && !b->Animating() && b->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
-    move(-1, -1);
 }
 
 winrt::Windows::Foundation::IAsyncAction CheckCardContextMenu(

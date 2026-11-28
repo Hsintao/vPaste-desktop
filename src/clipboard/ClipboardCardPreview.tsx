@@ -5,7 +5,6 @@ import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
 import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
 import styles from "./Clipboard.module.css";
 import { classes } from "../ui/classNames";
-import { motionTokens, useReducedMotion } from "../ui/motion";
 import { Item, ItemType } from "./Item";
 import { FileTypePresentation } from "./FileTypePresentation";
 import { HistoryMediaImage } from "./HistoryMediaImage";
@@ -213,19 +212,16 @@ function highlightRichHtml(html: string, query: string): string {
     return root.innerHTML;
 }
 
-function AutoScrollPreview({
-    active,
+function StaticCardPreview({
     className,
     html,
     children,
 }: {
-    active: boolean;
     className: string;
     html?: string;
     children?: React.ReactNode;
 }) {
     const ref = useRichPreviewCanvas(html);
-    const reducedMotion = useReducedMotion();
 
     useEffect(() => {
         const element = ref.current;
@@ -234,53 +230,14 @@ function AutoScrollPreview({
         if (html !== undefined) {
             element.setAttribute("inert", "");
         }
+        element.scrollTop = 0;
 
-        let frame = 0;
-        let timeout = 0;
-        let cancelled = false;
-        const cleanup = () => {
-            cancelled = true;
-            window.cancelAnimationFrame(frame);
-            window.clearTimeout(timeout);
+        return () => {
             if (html !== undefined) {
                 element.removeAttribute("inert");
             }
         };
-
-        if (!active || reducedMotion) {
-            element.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
-            return cleanup;
-        }
-
-        const maxScroll = element.scrollHeight - element.clientHeight;
-        const timing = motionTokens.cardPreview;
-        if (maxScroll <= timing.overflowThreshold) return cleanup;
-
-        const start = () => {
-            const startTime = performance.now();
-            const duration = Math.min(timing.maxDuration, Math.max(timing.minDuration, maxScroll * timing.secondsPerDip)) * 1000;
-            const animate = (now: number) => {
-                if (cancelled) return;
-                const progress = Math.min(1, (now - startTime) / duration);
-                element.scrollTop = maxScroll * progress;
-                if (progress < 1) {
-                    frame = window.requestAnimationFrame(animate);
-                } else {
-                    timeout = window.setTimeout(() => {
-                        if (cancelled) return;
-                        element.scrollTo({ top: 0, behavior: "smooth" });
-                        timeout = window.setTimeout(() => {
-                            if (!cancelled) start();
-                        }, timing.restartPause * 1000);
-                    }, timing.bottomPause * 1000);
-                }
-            };
-            frame = window.requestAnimationFrame(animate);
-        };
-
-        timeout = window.setTimeout(start, timing.delay * 1000);
-        return cleanup;
-    }, [active, html, children, reducedMotion]);
+    }, [html, children]);
 
     if (html !== undefined) {
         return <div ref={ref} className={className} dangerouslySetInnerHTML={{ __html: html }} />;
@@ -697,7 +654,7 @@ function LinkPreview({ item, searchQuery }: { item: Item; searchQuery: string })
     );
 }
 
-function RichTextPreview({ item, active, searchQuery }: { item: Item; active: boolean; searchQuery: string }) {
+function RichTextPreview({ item, searchQuery }: { item: Item; searchQuery: string }) {
     const [loaded, setLoaded] = useState<{ hash: string; render: RichRenderPayload } | null>(null);
     useEffect(() => {
         if (!item.isHistoryRecord() || item.getRichRender()) return;
@@ -713,14 +670,13 @@ function RichTextPreview({ item, active, searchQuery }: { item: Item; active: bo
         : sanitizeRichHtml(item.getRichHtml());
     if (!richHtmlHasVisibleContent(html)) {
         return (
-            <AutoScrollPreview active={active} className={classes(styles, "card-preview-text")}>
+            <StaticCardPreview className={classes(styles, "card-preview-text")}>
                 <HighlightedText text={item.getContent().trimStart()} query={searchQuery} />
-            </AutoScrollPreview>
+            </StaticCardPreview>
         );
     }
     return (
-        <AutoScrollPreview
-            active={active}
+        <StaticCardPreview
             className={classes(styles, "card-preview-rich")}
             html={highlightRichHtml(html, searchQuery)}
         />
@@ -762,14 +718,14 @@ export default function ClipboardCardPreview({
         return <FilePreview item={item} refreshKey={refreshKey} searchQuery={searchQuery} t={t} />;
     }
     if (item.isRichText()) {
-        return <RichTextPreview item={item} active={active} searchQuery={searchQuery} />;
+        return <RichTextPreview item={item} searchQuery={searchQuery} />;
     }
     return (
-        <AutoScrollPreview active={active} className={classes(styles, "card-preview-text")}>
+        <StaticCardPreview className={classes(styles, "card-preview-text")}>
             <HighlightedText
                 text={(item.getType() === ItemType.TextFile ? item.getPreviewContent() : item.getContent()).trimStart()}
                 query={searchQuery}
             />
-        </AutoScrollPreview>
+        </StaticCardPreview>
     );
 }
