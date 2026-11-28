@@ -392,25 +392,19 @@ final class PanelLegacyToolbar: NSView {
     let pad: CGFloat = 28 * scale
     let gap: CGFloat = 8 * scale
     let center = (bounds.height - button) / 2
-    searchButton.frame = NSRect(x: pad, y: center, width: button, height: button)
     let devWidth = tools.width(toolbarWidth: bounds.width, searching: searchOpen)
     let fieldWidth = min(
       276 * scale,
       max(100 * scale, bounds.width - 2 * pad - devWidth - 3 * button - 4 * gap - 68 * scale))
     let expanded: CGFloat = searchOpen ? fieldWidth + 12 * scale : 0
-    search?.frame = NSRect(
-      x: pad + button + 7 * scale, y: (bounds.height - 32 * scale) / 2, width: fieldWidth,
-      height: 32 * scale)
     settingsButton.frame = NSRect(
       x: bounds.width - pad - button, y: center, width: button, height: button)
     queueButton.frame = settingsButton.frame.offsetBy(dx: -button - gap, dy: 0)
     developer.frame = NSRect(
       x: queueButton.frame.minX - gap - devWidth, y: (bounds.height - 32 * scale) / 2,
       width: devWidth, height: 32 * scale)
-    let left = searchButton.frame.maxX + 15 * scale + expanded
-    tabScroll.frame = NSRect(
-      x: left, y: 0, width: max(50 * scale, developer.frame.minX - left - 10 * scale),
-      height: bounds.height)
+    let rightLimit = (developer.superview != nil ? developer.frame.minX : queueButton.frame.minX) - 10 * scale
+    let searchLeading = button + 15 * scale + expanded
     var x: CGFloat = 0
     for tab in tabs {
       let width = tab.preferredWidth
@@ -422,8 +416,20 @@ final class PanelLegacyToolbar: NSView {
     let addX = max(0, x - 8 * scale) + scale
     addButton.frame = NSRect(x: addX, y: (bounds.height - 36 * scale) / 2,
       width: 36 * scale, height: 36 * scale)
+    let naturalTabsWidth = addButton.frame.maxX
+    let maxScrollWidth = max(50 * scale, rightLimit - pad - searchLeading)
+    let scrollWidth = min(naturalTabsWidth, maxScrollWidth)
+    let groupWidth = searchLeading + scrollWidth
+    let maxGroupStart = rightLimit - groupWidth
+    let groupStart = max(pad, min((bounds.width - groupWidth) / 2, maxGroupStart))
+    searchButton.frame = NSRect(x: groupStart, y: center, width: button, height: button)
+    search?.frame = NSRect(
+      x: groupStart + button + 7 * scale, y: (bounds.height - 32 * scale) / 2, width: fieldWidth,
+      height: 32 * scale)
+    tabScroll.frame = NSRect(
+      x: groupStart + searchLeading, y: 0, width: scrollWidth, height: bounds.height)
     tabStrip.frame = NSRect(
-      x: 0, y: 0, width: max(tabScroll.bounds.width, addButton.frame.maxX), height: bounds.height)
+      x: 0, y: 0, width: max(scrollWidth, naturalTabsWidth), height: bounds.height)
   }
   func beginSearch() {
     guard !navigationLocked else { return }

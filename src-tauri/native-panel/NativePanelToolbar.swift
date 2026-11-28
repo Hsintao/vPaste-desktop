@@ -380,10 +380,16 @@ struct PanelToolbarView: View {
       let developerX = queueX - button / 2 - gap - developerWidth / 2
       let fieldWidth = min(276 * s, max(100 * s,
         geometry.size.width - 2 * pad - developerWidth - 3 * button - 4 * gap - 68 * s))
-      let left = pad + button + 15 * s + (state.searchOpen ? fieldWidth + 12 * s : 0)
-      let tabsWidth = max(50 * s, developerX - developerWidth / 2 - left - 10 * s)
+      let rightLimit = (tools.enabled ? developerX - developerWidth / 2 : queueX - button / 2) - 10 * s
+      let searchLeading = button + 15 * s + (state.searchOpen ? fieldWidth + 12 * s : 0)
+      let tabsWidth = max(50 * s, rightLimit - pad - searchLeading)
       let liquidGlass = PanelToolbarMaterial.liquidGlass
-      let viewportWidth = min(filterContentWidth ?? .greatestFiniteMagnitude, max(6 * s, tabsWidth - 44 * s))
+      let maxViewportWidth = max(6 * s, tabsWidth - 44 * s)
+      let viewportWidth = min(filterContentWidth ?? .greatestFiniteMagnitude, maxViewportWidth)
+      let groupWidth = searchLeading + viewportWidth + 22 * s + button / 2
+      let maxGroupStart = rightLimit - searchLeading - viewportWidth - 44 * s
+      let groupStart = max(pad, min((geometry.size.width - groupWidth) / 2, maxGroupStart))
+      let left = groupStart + searchLeading
       ZStack(alignment: .topLeading) {
         if !liquidGlass {
           LinearGradient(
@@ -398,13 +404,13 @@ struct PanelToolbarView: View {
         }
         icon("magnifyingglass", state.local("Search", "搜索"), active: state.searchOpen) { onSearch?() }
           .disabled(state.navigationLocked)
-          .position(x: pad + button / 2, y: geometry.size.height / 2)
+          .position(x: groupStart + button / 2, y: geometry.size.height / 2)
         PanelNativeSearch(search: state.search, open: state.searchOpen)
           .frame(width: fieldWidth, height: 32 * s)
           .opacity(state.searchOpen ? 1 : 0)
           .allowsHitTesting(state.searchOpen && !state.navigationLocked)
           .accessibilityHidden(!state.searchOpen)
-          .position(x: pad + button + 7 * s + fieldWidth / 2, y: geometry.size.height / 2)
+          .position(x: groupStart + button + 7 * s + fieldWidth / 2, y: geometry.size.height / 2)
         PanelFilterViewport(state: state, width: viewportWidth, height: geometry.size.height,
           contentWidth: $filterContentWidth)
           .disabled(state.navigationLocked)

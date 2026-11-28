@@ -238,11 +238,23 @@ final class NativePanelToolbarTests: XCTestCase {
     toolbar.configure(scale: 1, chinese: false, search: NSSearchField())
     defer { toolbar.releaseContent(); window.contentView = nil }
     toolbar.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+    toolbar.layoutSubtreeIfNeeded()
+    let scroll = try XCTUnwrap(filterScroll(in: toolbar))
+    let developer = try XCTUnwrap(descendants(of: toolbar).compactMap { $0 as? PanelDeveloperToolbar }.first)
+    let scrollRect = scroll.convert(scroll.bounds, to: toolbar)
+    let developerMinX = developer.convert(developer.bounds, to: toolbar).minX
+    let searchMinX = scrollRect.minX - 43
+    let addMaxX = scrollRect.maxX + 36
     let bitmap = try XCTUnwrap(toolbar.bitmapImageRepForCachingDisplay(in: toolbar.bounds))
     toolbar.cacheDisplay(in: toolbar.bounds, to: bitmap)
-    let emptyArea = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
-    XCTAssertEqual(emptyArea.alphaComponent, 0, accuracy: 0.01,
-      "With only the fixed tabs, the empty navigation area must not paint a separate backplate")
+    let pxScale = CGFloat(bitmap.pixelsWide) / toolbar.bounds.width
+    for sampleX in [(28 + searchMinX) / 2, (addMaxX + developerMinX) / 2] {
+      let emptyArea = try XCTUnwrap(bitmap.colorAt(
+        x: Int((sampleX * pxScale).rounded()), y: bitmap.pixelsHigh / 2))
+      XCTAssertEqual(emptyArea.alphaComponent, 0, accuracy: 0.01,
+        "With only the fixed tabs, the empty navigation area around the centered group must not paint a separate backplate")
+    }
   }
 
   @available(macOS 12.0, *)
@@ -777,5 +789,68 @@ final class NativePanelToolbarTests: XCTestCase {
       XCTAssertTrue(button.imageHugsTitle)
     }
     XCTAssertNil(control.buttons[6].image)
+  }
+
+  @available(macOS 12.0, *)
+  func testNavigationGroupCentersHorizontallyAndClampsBeforeRightActions() throws {
+    _ = NSApplication.shared
+    for developerTools in [false, true] {
+      for scale: CGFloat in [0.8, 0.9, 1.0] {
+        let toolbar = PanelToolbar(frame: NSRect(x: 0, y: 0, width: 1920, height: 48 * scale))
+        let window = NSWindow(contentRect: toolbar.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = toolbar
+        toolbar.configure(scale: scale, chinese: false, search: NSSearchField(), developerTools: developerTools)
+        defer { toolbar.releaseContent(); window.contentView = nil }
+        func settle() {
+          toolbar.layoutSubtreeIfNeeded()
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+          toolbar.layoutSubtreeIfNeeded()
+        }
+        settle()
+        let scroll = try XCTUnwrap(filterScroll(in: toolbar))
+        let scrollRect = { scroll.convert(scroll.bounds, to: toolbar) }
+        let searchMinX = scrollRect().minX - 43 * scale
+        let addMaxX = scrollRect().maxX + 36 * scale
+        XCTAssertEqual((searchMinX + addMaxX) / 2, toolbar.bounds.midX, accuracy: 1.5,
+          "Navigation group must center at toolbar midX (dev=\(developerTools), scale=\(scale))")
+
+        toolbar.beginSearch()
+        settle()
+        let devWidth = developerTools ? PanelDeveloperTools.fullWidth * scale : 0
+        let rightLimit = toolbar.bounds.width - 28 * scale - 2 * 28 * scale - 8 * scale
+          - (developerTools ? 8 * scale + devWidth : 0) - 10 * scale
+        let fieldWidth = min(276 * scale, max(100 * scale,
+          toolbar.bounds.width - 2 * 28 * scale - devWidth - 3 * 28 * scale - 4 * 8 * scale - 68 * scale))
+        let openSearchMinX = scrollRect().minX - (28 + 15 + 12) * scale - fieldWidth
+        let openAddMaxX = scrollRect().maxX + 36 * scale
+        XCTAssertEqual((openSearchMinX + openAddMaxX) / 2, toolbar.bounds.midX, accuracy: 1.5)
+        XCTAssertLessThanOrEqual(openAddMaxX, rightLimit + 0.5)
+        toolbar.endEmptySearch()
+        settle()
+
+        toolbar.setTabs((0..<24).map {
+          PanelTab(id: "overflow-\($0)", name: "Overflow \($0)", label: "Text", record: false)
+        })
+        settle()
+        let overflowSearchMinX = scrollRect().minX - 43 * scale
+        XCTAssertEqual(overflowSearchMinX, 28 * scale, accuracy: 1.5,
+          "Overflowing tabs must clamp search to left inset")
+      }
+    }
+
+    for developerTools in [false, true] {
+      let legacy = PanelLegacyToolbar(frame: NSRect(x: 0, y: 0, width: 1920, height: 48))
+      legacy.configure(scale: 1, chinese: false, search: NSSearchField(), developerTools: developerTools)
+      defer { legacy.releaseContent() }
+      legacy.layoutSubtreeIfNeeded()
+      let scroll = try XCTUnwrap(filterScroll(in: legacy))
+      let searchButton = try XCTUnwrap(legacy.subviews.compactMap { $0 as? PanelIconButton }.min { $0.frame.minX < $1.frame.minX })
+      XCTAssertEqual((searchButton.frame.minX + scroll.frame.maxX) / 2, legacy.bounds.midX, accuracy: 1.5)
+      legacy.setTabs((0..<24).map {
+        PanelTab(id: "overflow-\($0)", name: "Overflow \($0)", label: "Text", record: false)
+      })
+      legacy.layoutSubtreeIfNeeded()
+      XCTAssertEqual(searchButton.frame.minX, 28, accuracy: 1.5)
+    }
   }
 }

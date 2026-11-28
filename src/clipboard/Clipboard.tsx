@@ -254,6 +254,24 @@ export default function Clipboard() {
             .catch(e => error(`Failed to detect developer mode: ${e}`));
     }, []);
 
+    useEffect(() => {
+        const header = headerRef.current;
+        const actions = header?.lastElementChild;
+        if (!header || !(actions instanceof HTMLElement)) return;
+        const syncActionsSpace = () => {
+            const width = actions.getBoundingClientRect().width;
+            header.style.setProperty(
+                "--clipboard-header-actions-space",
+                `${width > 0 ? Math.ceil(width) + 10 : 0}px`,
+            );
+        };
+        syncActionsSpace();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(syncActionsSpace);
+        observer.observe(actions);
+        return () => observer.disconnect();
+    }, []);
+
     const [animationState, setAnimationState] = useState<'hidden' | 'parked' | 'entering' | 'entered' | 'exiting'>('entered');
     const containerRef = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -265,6 +283,7 @@ export default function Clipboard() {
     const retainedScrollLeftRef = useRef(0);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const addTabButtonRef = useRef<HTMLButtonElement>(null);
+    const headerRef = useRef<HTMLDivElement>(null);
     const toastTimerRef = useRef<number | null>(null);
     const scrollRefreshTimerRef = useRef<number | null>(null);
     const loadMoreCheckFrameRef = useRef<number | null>(null);
@@ -2081,108 +2100,113 @@ export default function Clipboard() {
                 )}
             </AnimatePresence>
             {/* Header */}
-            <div className={classes(styles, "clipboard-header")}>
-                {tutorialActive ? (
-                    <div className={classes(styles, "tutorial-header-spacer")} />
-                ) : (
-                    <div
-                        className={classes(styles, `search-box ${searchOpen || searchWord ? 'open' : ''}`)}
-                        data-testid="clipboard-search-layout"
-                    >
-                        <ToolbarIconButton
-                            className={classes(styles, "search-button")}
-                            label={t("common.search")}
-                            onClick={focusSearchInput}
-                        >
-                            <SearchIcon className={classes(styles, "search-icon")} fontSize="inherit" />
-                        </ToolbarIconButton>
-                        <AnimatePresence mode="wait" initial={false}>
-                            {(searchOpen || searchWord) && (
-                                <m.div
-                                    key="clipboard-search-input"
-                                    className={classes(styles, "search-input-motion")}
-                                    variants={fadeMotion}
-                                    initial="initial"
-                                    animate="animate"
-                                    exit="exit"
+            <div ref={headerRef} className={classes(styles, "clipboard-header")}>
+                <div className={classes(styles, "header-leading-balance")} aria-hidden="true" />
+                <div className={classes(styles, "header-nav-wrap")}>
+                    <div className={classes(styles, "header-nav")} data-testid="clipboard-header-nav">
+                        {tutorialActive ? (
+                            <div className={classes(styles, "tutorial-header-spacer")} />
+                        ) : (
+                            <div
+                                className={classes(styles, `search-box ${searchOpen || searchWord ? 'open' : ''}`)}
+                                data-testid="clipboard-search-layout"
+                            >
+                                <ToolbarIconButton
+                                    className={classes(styles, "search-button")}
+                                    label={t("common.search")}
+                                    onClick={focusSearchInput}
                                 >
-                                    <InputBase
-                                        inputRef={searchInputRef}
-                                        className={classes(styles, "search-input")}
-                                        inputProps={{
-                                            "aria-label": t("common.search"),
-                                            className: classes(styles, "search-input-field"),
-                                        }}
-                                        placeholder={t("common.search")}
-                                        value={searchWord as string}
-                                        onChange={handleSearchChange}
-                                        onCompositionStart={() => setIsSearchComposing(true)}
-                                        onCompositionEnd={(event) => {
-                                            setSearchWord((event.target as HTMLInputElement).value);
-                                            setIsSearchComposing(false);
-                                        }}
-                                        onBlur={() => {
-                                            if (!searchWord) {
-                                                setSearchOpen(false);
-                                            }
-                                        }}
-                                    />
-                                </m.div>
-                            )}
-                        </AnimatePresence>
+                                    <SearchIcon className={classes(styles, "search-icon")} fontSize="inherit" />
+                                </ToolbarIconButton>
+                                <AnimatePresence mode="wait" initial={false}>
+                                    {(searchOpen || searchWord) && (
+                                        <m.div
+                                            key="clipboard-search-input"
+                                            className={classes(styles, "search-input-motion")}
+                                            variants={fadeMotion}
+                                            initial="initial"
+                                            animate="animate"
+                                            exit="exit"
+                                        >
+                                            <InputBase
+                                                inputRef={searchInputRef}
+                                                className={classes(styles, "search-input")}
+                                                inputProps={{
+                                                    "aria-label": t("common.search"),
+                                                    className: classes(styles, "search-input-field"),
+                                                }}
+                                                placeholder={t("common.search")}
+                                                value={searchWord as string}
+                                                onChange={handleSearchChange}
+                                                onCompositionStart={() => setIsSearchComposing(true)}
+                                                onCompositionEnd={(event) => {
+                                                    setSearchWord((event.target as HTMLInputElement).value);
+                                                    setIsSearchComposing(false);
+                                                }}
+                                                onBlur={() => {
+                                                    if (!searchWord) {
+                                                        setSearchOpen(false);
+                                                    }
+                                                }}
+                                            />
+                                        </m.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
+                        )}
+                        <ClipboardTabBar
+                            activeTab={activeTab}
+                            dynamicTabs={tutorialPreviewTabs === null ? dynamicTabs : orderedDynamicTabs(tutorialPreviewTabs, [], [])}
+                            draggingTabId={draggingTabId}
+                            tutorialActive={tutorialActive}
+                            altHintsVisible={altHintsVisible}
+                            addButtonRef={addTabButtonRef}
+                            t={t}
+                            onSelectTab={tab => {
+                                showGateRef.current!.cancel();
+                                setActiveTab(tab);
+                            }}
+                            onBlockedNavigation={blockTutorialNavigation}
+                            onEditTab={(entry, anchor) => {
+                                if (entry.kind === "filter") {
+                                    openEditTabEditor(entry.tab, anchor);
+                                } else {
+                                    openEditRecordTagEditor(entry.tag, anchor);
+                                }
+                            }}
+                            onOpenContextMenu={(entry, clientX, clientY) => {
+                                setContextMenu(null);
+                                const position = floatingPositionFromClick(
+                                    clientX,
+                                    clientY,
+                                    TAB_CONTEXT_MENU_WIDTH,
+                                    contextMenuHeight(2),
+                                );
+                                setTabContextMenu(entry.kind === "filter"
+                                    ? {
+                                        kind: "filter",
+                                        tab: entry.tab,
+                                        x: position.x,
+                                        y: position.y,
+                                        originX: clientX,
+                                        originY: clientY,
+                                    }
+                                    : {
+                                        kind: "record",
+                                        tag: entry.tag,
+                                        x: position.x,
+                                        y: position.y,
+                                        originX: clientX,
+                                        originY: clientY,
+                                    });
+                            }}
+                            onDragStart={setDraggingTabId}
+                            onDragEnd={() => setDraggingTabId("")}
+                            onDrop={handleTabDrop}
+                            onAdd={openTagCreateChoice}
+                        />
                     </div>
-                )}
-                <ClipboardTabBar
-                    activeTab={activeTab}
-                    dynamicTabs={tutorialPreviewTabs === null ? dynamicTabs : orderedDynamicTabs(tutorialPreviewTabs, [], [])}
-                    draggingTabId={draggingTabId}
-                    tutorialActive={tutorialActive}
-                    altHintsVisible={altHintsVisible}
-                    addButtonRef={addTabButtonRef}
-                    t={t}
-                    onSelectTab={tab => {
-                        showGateRef.current!.cancel();
-                        setActiveTab(tab);
-                    }}
-                    onBlockedNavigation={blockTutorialNavigation}
-                    onEditTab={(entry, anchor) => {
-                        if (entry.kind === "filter") {
-                            openEditTabEditor(entry.tab, anchor);
-                        } else {
-                            openEditRecordTagEditor(entry.tag, anchor);
-                        }
-                    }}
-                    onOpenContextMenu={(entry, clientX, clientY) => {
-                        setContextMenu(null);
-                        const position = floatingPositionFromClick(
-                            clientX,
-                            clientY,
-                            TAB_CONTEXT_MENU_WIDTH,
-                            contextMenuHeight(2),
-                        );
-                        setTabContextMenu(entry.kind === "filter"
-                            ? {
-                                kind: "filter",
-                                tab: entry.tab,
-                                x: position.x,
-                                y: position.y,
-                                originX: clientX,
-                                originY: clientY,
-                            }
-                            : {
-                                kind: "record",
-                                tag: entry.tag,
-                                x: position.x,
-                                y: position.y,
-                                originX: clientX,
-                                originY: clientY,
-                            });
-                    }}
-                    onDragStart={setDraggingTabId}
-                    onDragEnd={() => setDraggingTabId("")}
-                    onDrop={handleTabDrop}
-                    onAdd={openTagCreateChoice}
-                />
+                </div>
                 <ClipboardHeaderActions
                     isMac={isMacPlatform()}
                     tutorialActive={tutorialActive}

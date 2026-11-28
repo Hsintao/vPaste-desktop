@@ -248,6 +248,7 @@ struct Panel {
     winrt::Microsoft::UI::Xaml::Controls::Grid root{nullptr};
     std::shared_ptr<vpaste::winui::MenuOpeningInput> menuInput;
     winrt::Microsoft::UI::Xaml::Controls::Grid header{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Grid navGroup{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Grid shadowReceiver{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Viewbox viewport{nullptr};
     winrt::Microsoft::UI::Xaml::Hosting::WindowsXamlManager xamlManager{nullptr};
@@ -696,6 +697,37 @@ void SetSearchText(winrt::hstring const &text) {
 }
 void ApplyCardPresenterChrome(winrt::Microsoft::UI::Xaml::DependencyObject const &container,
                               bool contrast);
+void SyncHeaderCentering() {
+    using namespace winrt::Microsoft::UI::Xaml;
+    if (!g_panel.header || !g_panel.navGroup || !g_panel.commands || !g_panel.filterStrip) return;
+    if (g_panel.header.ColumnDefinitions().Size() < 3) return;
+    const double headerWidth = g_panel.header.ActualWidth() > 0
+        ? g_panel.header.ActualWidth()
+        : (g_panel.root ? g_panel.root.Width() : 0.0);
+    if (headerWidth <= 0) return;
+    const double inset = g_panel.header.Padding().Left;
+    const double spacing = g_panel.navGroup.ColumnSpacing();
+    const double innerWidth = std::max(0.0, headerWidth - inset * 2.0);
+    const double commandsWidth = g_panel.commands.ActualWidth() > 0
+        ? g_panel.commands.ActualWidth()
+        : g_panel.commands.DesiredSize().Width;
+    const double commandsTotal = commandsWidth > 0 ? commandsWidth + spacing : 0.0;
+    const double searchWidth = (g_panel.searchField && g_panel.searchField.Visibility() == Visibility::Visible)
+        ? g_panel.searchField.Width()
+        : 28.0;
+    const double stripWidth = g_panel.filterStrip.ActualWidth() > 0
+        ? g_panel.filterStrip.ActualWidth()
+        : g_panel.filterStrip.DesiredSize().Width;
+    const double naturalNavWidth = searchWidth + spacing + stripWidth;
+    const double maxBalance = std::max(0.0, innerWidth - commandsTotal - naturalNavWidth);
+    const double leadingBalance = std::min(commandsTotal, maxBalance);
+    auto leadingColumn = g_panel.header.ColumnDefinitions().GetAt(0);
+    if (leadingColumn.Width().GridUnitType != GridUnitType::Pixel ||
+        std::abs(leadingColumn.Width().Value - leadingBalance) > 0.5) {
+        leadingColumn.Width(GridLength{leadingBalance, GridUnitType::Pixel});
+    }
+}
+
 void UpdateSearchWidth() {
     if (g_panel.searchField && g_panel.root) {
         const double width = g_panel.root.Width();
@@ -712,17 +744,22 @@ void UpdateSearchWidth() {
             if (currentPadding.Left != inset || currentPadding.Right != inset) {
                 g_panel.header.Padding(winrt::Microsoft::UI::Xaml::Thickness{inset, 0, inset, 0});
             }
-            const double nextColumnSpacing = ultraNarrow ? 6.0 : 10.0;
-            if (g_panel.header.ColumnSpacing() != nextColumnSpacing) {
-                g_panel.header.ColumnSpacing(nextColumnSpacing);
-            }
+        }
+        const double nextColumnSpacing = ultraNarrow ? 6.0 : 10.0;
+        if (g_panel.navGroup && g_panel.navGroup.ColumnSpacing() != nextColumnSpacing) {
+            g_panel.navGroup.ColumnSpacing(nextColumnSpacing);
         }
         if (g_panel.commands) {
             const double nextCommandSpacing = ultraNarrow ? 6.0 : 8.0;
             if (g_panel.commands.Spacing() != nextCommandSpacing) {
                 g_panel.commands.Spacing(nextCommandSpacing);
             }
+            const auto currentMargin = g_panel.commands.Margin();
+            if (currentMargin.Left != nextColumnSpacing) {
+                g_panel.commands.Margin(winrt::Microsoft::UI::Xaml::Thickness{nextColumnSpacing, 0, 0, 0});
+            }
         }
+        SyncHeaderCentering();
     }
 }
 
@@ -5154,21 +5191,35 @@ HRESULT CreatePanel() noexcept {
         vpaste::winui::ApplyStyle(header, L"VPaste.ClipboardHeader");
         header.Height(kHeaderHeight);
         header.Padding(Thickness{kHeaderInset, 0, kHeaderInset, 0});
-        header.ColumnSpacing(10);
+        header.ColumnSpacing(0);
         for (int column = 0; column < 3; ++column) {
             ColumnDefinition definition;
-            definition.Width(GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
+            definition.Width(column == 0 ? GridLength{0, GridUnitType::Pixel}
+                : GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
             header.ColumnDefinitions().Append(definition);
         }
         root.Children().Append(header);
+        g_panel.navGroup = Grid();
+        g_panel.navGroup.HorizontalAlignment(HorizontalAlignment::Center);
+        g_panel.navGroup.VerticalAlignment(VerticalAlignment::Stretch);
+        g_panel.navGroup.ColumnSpacing(10);
+        for (int column = 0; column < 2; ++column) {
+            ColumnDefinition definition;
+            definition.Width(GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
+            g_panel.navGroup.ColumnDefinitions().Append(definition);
+        }
+        Grid::SetColumn(g_panel.navGroup, 1);
+        header.Children().Append(g_panel.navGroup);
         g_panel.commands = StackPanel();
         g_panel.commands.Orientation(Orientation::Horizontal);
         g_panel.commands.Spacing(8);
+        g_panel.commands.Margin(Thickness{10, 0, 0, 0});
         g_panel.commands.HorizontalAlignment(HorizontalAlignment::Right);
         g_panel.commands.VerticalAlignment(VerticalAlignment::Center);
         Grid::SetColumn(g_panel.commands, 2);
         Grid searchGroup;
         searchGroup.VerticalAlignment(VerticalAlignment::Center);
+        Grid::SetColumn(searchGroup, 0);
         g_panel.searchButton = vpaste::winui::NamedIconButton(SymbolIcon{Symbol::Find}, Text(L"搜索", L"Search"));
         vpaste::winui::ApplyStyle(g_panel.searchButton, L"VPaste.RoundToolbarButton");
         g_panel.searchButton.Width(28);
@@ -5201,13 +5252,14 @@ HRESULT CreatePanel() noexcept {
                     vpaste::winui::ResetFeedbackOpacity(g_panel.search);
                     if (PanelVisible()) vpaste::winui::FadeFeedback(g_panel.searchButton);
                 }
+                SyncHeaderCentering();
             });
         g_panel.search.VerticalAlignment(VerticalAlignment::Center);
         winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
             g_panel.search, Text(L"搜索剪贴板历史", L"Search clipboard history"));
         g_panel.searchField.Children().Append(g_panel.search);
         searchGroup.Children().Append(g_panel.searchField);
-        header.Children().Append(searchGroup);
+        g_panel.navGroup.Children().Append(searchGroup);
         root.SizeChanged([](auto const &, auto const &) { UpdateSearchWidth(); });
         g_panel.search.LostFocus([](auto const &, auto const &) {
             if (!g_panel.root || !g_panel.search || !g_panel.search.IsLoaded()) return;
@@ -5369,12 +5421,12 @@ HRESULT CreatePanel() noexcept {
         g_panel.filterScroll.DragOver(previewTabDrag);
         g_panel.filterScroll.Drop(dropTab);
         Grid::SetColumn(g_panel.filterScroll, 1);
-        header.Children().Append(g_panel.filterScroll);
+        g_panel.navGroup.Children().Append(g_panel.filterScroll);
         g_panel.tabIndicatorHost = Markup::XamlReader::Load(LR"(<Border
             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
             BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" IsHitTestVisible="False"/>)").as<Border>();
         Grid::SetColumn(g_panel.tabIndicatorHost, 1);
-        header.Children().Append(g_panel.tabIndicatorHost);
+        g_panel.navGroup.Children().Append(g_panel.tabIndicatorHost);
         g_panel.tabIndicator = std::make_unique<vpaste::winui::TabIndicator>(g_panel.tabIndicatorHost);
         g_panel.tabDropMarker = Border();
         g_panel.tabDropMarker.Width(2); g_panel.tabDropMarker.Height(24);
@@ -5382,9 +5434,12 @@ HRESULT CreatePanel() noexcept {
         g_panel.tabDropMarker.VerticalAlignment(VerticalAlignment::Center);
         g_panel.tabDropMarker.Background(g_panel.tabIndicatorHost.BorderBrush());
         g_panel.tabDropMarker.IsHitTestVisible(false); g_panel.tabDropMarker.Visibility(Visibility::Collapsed);
-        Grid::SetColumn(g_panel.tabDropMarker, 1); header.Children().Append(g_panel.tabDropMarker);
+        Grid::SetColumn(g_panel.tabDropMarker, 1); g_panel.navGroup.Children().Append(g_panel.tabDropMarker);
         // 按左到右视觉列序追加命令区，避免失焦回落优先击中右上角工具栏按钮。
         header.Children().Append(g_panel.commands);
+        g_panel.header.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
+        g_panel.commands.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
+        g_panel.filterStrip.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
         g_panel.tabIndicatorHost.SizeChanged([](auto const &, auto const &) {
             Media::RectangleGeometry clip;
             clip.Rect({0, 0, static_cast<float>(g_panel.tabIndicatorHost.ActualWidth()), static_cast<float>(kHeaderHeight)});
@@ -6008,6 +6063,7 @@ void RunUiThread() noexcept {
     g_panel.settings = nullptr;
     g_panel.more = nullptr;
     g_panel.viewport = nullptr;
+    g_panel.navGroup = nullptr;
     g_panel.header = nullptr;
     g_panel.shadowReceiver = nullptr;
     g_panel.root = nullptr;
@@ -9818,6 +9874,14 @@ winrt::Windows::Foundation::IAsyncAction CheckDesktopFollowup(std::uint32_t &sta
         g_panel.header.ActualWidth() - settings.X - settings.Width, settings.X - queue.X - queue.Width);
     winrt::check_hresult(withinDip(g_panel.header.ActualWidth() - settings.X - settings.Width, 28) &&
         withinDip(settings.X - queue.X - queue.Width, 8) ? S_OK : E_FAIL);
+    if (g_panel.header.ActualWidth() >= 900 && g_panel.searchButton.Visibility() == Visibility::Visible) {
+        const auto searchBounds = bounds(g_panel.searchButton, g_panel.header);
+        const auto addBounds = bounds(g_panel.addTag, g_panel.header);
+        const auto commandsBounds = bounds(g_panel.commands, g_panel.header);
+        const double navMid = (searchBounds.X + addBounds.X + addBounds.Width) / 2.0;
+        winrt::check_hresult(addBounds.X + addBounds.Width <= commandsBounds.X + 0.5 &&
+            std::abs(navMid - g_panel.header.ActualWidth() / 2.0) <= 2.0 ? S_OK : E_FAIL);
+    }
     for (const auto button : {g_panel.queueOpen, g_panel.settings, g_panel.appActions->ToolsButton()}) {
         if (button.Visibility() != Visibility::Visible) continue;
         const auto icon = bounds(button.Content().as<PathIcon>(), button);

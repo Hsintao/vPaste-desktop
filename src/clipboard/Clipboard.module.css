@@ -312,9 +312,35 @@ body {
   box-shadow: var(--ui-clipboard-header-shadow);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0;
   flex-shrink: 0;
   height: 48px;
+}
+
+.header-leading-balance {
+  flex: 0 999999 var(--clipboard-header-actions-space, 0px);
+  min-width: 0;
+  height: 1px;
+  pointer-events: none;
+}
+
+.header-nav-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.header-nav {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .search-box {
@@ -452,7 +478,7 @@ body {
 
 .header-tabs {
   align-self: stretch;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
@@ -647,7 +673,7 @@ body {
 
 .header-actions {
   flex: 0 0 auto;
-  margin-left: 0;
+  margin-left: 10px;
   display: flex;
   align-items: center;
   gap: 8px;
