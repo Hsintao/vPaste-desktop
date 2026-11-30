@@ -6,7 +6,8 @@ import {
     getModifierDisplayLabel,
     isMacPlatform,
     isWindowsPlatform,
-    resolveShortcutKeyFromCode,
+    resolveShortcutEventKey,
+    shouldIgnoreShortcutEvent,
 } from "../../shortcutDisplay";
 import type { SettingsBridge } from "../SettingsBridge";
 import type { SettingsSectionProps, Shortcutkey, ShortcutRegistrationInfo, SettingsSaveInfo, TFunction } from "../settingsTypes";
@@ -81,76 +82,6 @@ const MODIFIER_CODES = new Set([
     "AltLeft", "AltRight",
     "ShiftLeft", "ShiftRight",
 ]);
-const UNSUPPORTED_RECORDED_KEYS = new Set(["dead", "unidentified", "process"]);
-const NAMED_RECORDED_KEYS: Record<string, string> = {
-    enter: "Enter",
-    return: "Enter",
-    tab: "Tab",
-    backspace: "Backspace",
-    delete: "Delete",
-    del: "Delete",
-    insert: "Insert",
-    home: "Home",
-    end: "End",
-    pageup: "PageUp",
-    pagedown: "PageDown",
-    arrowup: "ArrowUp",
-    arrowdown: "ArrowDown",
-    arrowleft: "ArrowLeft",
-    arrowright: "ArrowRight",
-};
-
-function normalizePlainRecordedKey(rawKey: string): string | null {
-    if (rawKey === " " || rawKey === "Spacebar") return "Space";
-    if (/^[a-zA-Z0-9]$/.test(rawKey)) return rawKey.toUpperCase();
-    if (/^[-=[\]\\;'`,./]$/.test(rawKey)) return rawKey;
-    if (/^F(?:[1-9]|1[0-9]|2[0-4])$/i.test(rawKey)) return rawKey.toUpperCase();
-    return NAMED_RECORDED_KEYS[rawKey.toLowerCase()] ?? null;
-}
-
-function resolveRecordedKey(event: React.KeyboardEvent): string | null {
-    const rawKey = event.key || "";
-    const normalizedRawKey = rawKey.toLowerCase();
-    if (MODIFIER_KEYS.has(rawKey.toUpperCase()) || MODIFIER_CODES.has(event.code || "")) {
-        return null;
-    }
-    if (event.nativeEvent.isComposing) return null;
-    if (UNSUPPORTED_RECORDED_KEYS.has(normalizedRawKey) && normalizedRawKey !== "dead") {
-        return rawKey;
-    }
-
-    const codeKey = resolveShortcutKeyFromCode(event.code);
-    const isMacOption = isMacPlatform() && event.altKey;
-    if (normalizedRawKey === "dead" && !(isMacOption && codeKey)) {
-        return rawKey;
-    }
-
-    // On macOS, Option (Alt) composes characters or dead keys (e.g. Option+V -> "√",
-    // Option+E -> "Dead", Option+Space -> "\u00A0"), so resolve via physical code first.
-    if (isMacOption && codeKey) {
-        return codeKey;
-    }
-
-    const plainKey = normalizePlainRecordedKey(rawKey);
-    if (plainKey) {
-        return plainKey;
-    }
-
-    if (codeKey) {
-        return codeKey;
-    }
-
-    return rawKey.length === 1
-        ? rawKey.toUpperCase()
-        : formatShortcutLabel(rawKey).replace(/\s\+\s/g, "+");
-}
-
-function isUnsupportedRecordedKey(value: string) {
-    return normalizeShortcutForPolicy(value)
-        .split("+")
-        .some(part => UNSUPPORTED_RECORDED_KEYS.has(part));
-}
-
 function getErrorText(errorValue: unknown): string {
     if (errorValue instanceof Error) return errorValue.message;
     if (typeof errorValue === "string") return errorValue;
@@ -161,9 +92,6 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     const quickInputModifier = getModifierDisplayLabel("alt");
 
     const validateMainWindowShortcut = (value: string, event?: React.KeyboardEvent) => {
-        if (isUnsupportedRecordedKey(value)) {
-            return t("settings.shortcut.invalid");
-        }
         if (!hasShortcutModifier(value)) {
             return t("settings.shortcut.requiresModifier");
         }
@@ -187,9 +115,6 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     };
 
     const validatePasteAsTextShortcut = (value: string, event?: React.KeyboardEvent) => {
-        if (isUnsupportedRecordedKey(value)) {
-            return t("settings.shortcut.invalid");
-        }
         if (isReservedQuickInputShortcut(value) || isReservedQuickInputShortcutEvent(event)) {
             return t("settings.shortcut.quickInputConflict", { modifier: quickInputModifier });
         }
@@ -407,20 +332,27 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
             return;
         }
 
+        if (shouldIgnoreShortcutEvent(e.nativeEvent)
+            || MODIFIER_KEYS.has(e.key?.toUpperCase())
+            || MODIFIER_CODES.has(e.code)) return;
+
         const modifiers = [];
         if (e.metaKey) modifiers.push(isWindowsPlatform() ? 'Super' : 'Command');
         if (e.ctrlKey) modifiers.push('Control');
         if (e.altKey) modifiers.push('Alt');
         if (e.shiftKey) modifiers.push('Shift');
 
-        const key = resolveRecordedKey(e);
-        if (!key) return;
-        const shortcut = [...modifiers, key].join('+');
-        saveShortcut(shortcut, e);
+        const key = resolveShortcutEventKey(e.nativeEvent);
+        saveShortcut(key ? [...modifiers, key].join('+') : null, e);
     };
 
-    const saveShortcut = (shortcut: string, event?: React.KeyboardEvent) => {
+    const saveShortcut = (shortcut: string | null, event?: React.KeyboardEvent) => {
         if (!recordingActive.current || saving.current) return;
+        if (!shortcut) {
+            setErrorMessage(t("settings.shortcut.invalid"));
+            stopRecordingAndRestore();
+            return;
+        }
         const validationError = validate?.(shortcut, event);
         if (validationError) {
             setErrorMessage(validationError);

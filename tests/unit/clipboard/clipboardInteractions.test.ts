@@ -92,6 +92,12 @@ describe("clipboard input interactions", () => {
             code: "KeyZ",
             ctrlKey: true,
         }), "Control+Z")).toBe(false);
+        expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
+            key: "+",
+            code: "NumpadAdd",
+            ctrlKey: true,
+            shiftKey: true,
+        }), "Control+Shift+=")).toBe(false);
     });
 
     it("uses physical key codes for macOS Option shortcuts", () => {

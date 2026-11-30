@@ -1,3 +1,4 @@
+import { isUnresolvedShortcutKey, shouldIgnoreShortcutEvent } from "../shortcutDisplay";
 import {
     isTextInputTarget,
     matchesKeyboardShortcut,
@@ -55,7 +56,7 @@ export function clipboardKeyDownAction(
     event: KeyboardEvent,
     context: ClipboardKeyboardContext,
 ): ClipboardKeyDownAction | null {
-    if (context.searchComposing || event.isComposing || event.keyCode === 229) {
+    if (context.searchComposing || shouldIgnoreShortcutEvent(event) || isUnresolvedShortcutKey(event.key)) {
         return null;
     }
 
