@@ -25,17 +25,17 @@ final class NativePanelContextMenuTests: XCTestCase {
     for type in types {
       let menu = options(card(type))
       let index = menu.firstIndex { $0.action == .viewImageText }
-      XCTAssertEqual(index, type == "Image" ? 2 : nil, type)
+      XCTAssertEqual(index, type == "Image" ? 3 : nil, type)
     }
   }
 
   func testBaseActionsKeepExplicitFavoriteIntentAndSeparateDelete() {
     let menu = options(card("Text", favorite: true))
     XCTAssertEqual(menu.map(\.title), [
-      "Copy and paste", "Paste as plain text", "Preview", "Edit text", "Remove favorite", "Add note…", "Tags", "", "Delete record",
+      "Copy and paste", "Copy", "Paste as plain text", "Preview", "Edit text", "Remove favorite", "Add note…", "Tags", "", "Delete record",
     ])
     XCTAssertEqual(menu.map(\.action), [
-      .copyAndPaste, .pastePlainText, .preview, .editText, .favorite(false), .editNote, nil, nil, .delete,
+      .copyAndPaste, .copy, .pastePlainText, .preview, .editText, .favorite(false), .editNote, nil, nil, .delete,
     ])
     XCTAssertTrue(options(card("Text")).contains { $0.action == .favorite(true) })
     XCTAssertTrue(menu.dropLast().last?.isSeparator == true)
@@ -72,7 +72,7 @@ final class NativePanelContextMenuTests: XCTestCase {
   func testUsesNativeParityChineseLabels() {
     let menu = options(card("Text"), chinese: true)
     XCTAssertEqual(menu.filter { !$0.isSeparator }.map(\.title), [
-      "复制并粘贴", "粘贴为纯文本", "预览", "编辑文本", "收藏", "标签", "删除记录",
+      "复制并粘贴", "仅复制", "粘贴为纯文本", "预览", "编辑文本", "收藏", "标签", "删除记录",
     ])
     XCTAssertEqual(options(card("Image"), chinese: true).first { $0.action == .viewImageText }?.title, "识别图片文字")
     XCTAssertEqual(options(card("Image")).first { $0.action == .viewImageText }?.title, "Recognize text in image")
@@ -94,11 +94,11 @@ final class NativePanelContextMenuTests: XCTestCase {
     }
   }
 
-  func testQueueMenuKeepsPreviewFirstWithoutOfferingCopyAndPaste() {
+  func testQueueMenuKeepsPreviewFirstWithoutOfferingCopyActions() {
     let menu = PanelContextMenu.options(card: card("Text"), tags: .loaded([]), colors: nil,
       chinese: false, queueActive: true)
     XCTAssertEqual(menu.first?.action, .preview)
-    XCTAssertFalse(menu.contains { $0.action == .copyAndPaste })
+    XCTAssertFalse(menu.contains { $0.action == .copyAndPaste || $0.action == .copy })
   }
 
   func testMouseMenuCanAnchorFullyAboveThePointerWhenItCannotFitBelow() {
@@ -162,7 +162,7 @@ final class NativePanelContextMenuTests: XCTestCase {
 
   func testAddsExportAndFolderActionsForASingleImageFile() {
     XCTAssertEqual(options(card("File", exportImage: true)).map(\.action), [
-      .copyAndPaste, .preview, .favorite(true), nil, .exportImage, .copyFolder, .openFolder, nil, .delete,
+      .copyAndPaste, .copy, .preview, .favorite(true), nil, .exportImage, .copyFolder, .openFolder, nil, .delete,
     ])
     XCTAssertFalse(options(card("File")).contains { $0.action == .exportImage })
     XCTAssertTrue(options(card("Image", exportImage: true)).contains { $0.action == .exportImage })

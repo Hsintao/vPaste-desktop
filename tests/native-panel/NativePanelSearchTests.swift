@@ -188,6 +188,18 @@ final class NativePanelSearchTests: XCTestCase {
     }
   }
 
+  func testCopyOnlyMenuUsesTheOriginalFormatWithoutPasting() throws {
+    try withPanel(hashes: ["A", "B"]) { controller, _, _ in
+      let b = try panelDecode(PanelCard.self, card("B"))
+      let options = PanelContextMenu.options(card: b, tags: .loading, colors: nil, chinese: false)
+      controller.performMenu(try XCTUnwrap(options.first { $0.action == .copy }?.action), card: b)
+      let request = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "copy" })
+      XCTAssertEqual(request["hash"] as? String, "B")
+      XCTAssertEqual(request["plain"] as? Bool, false)
+      XCTAssertTrue(actions.isEmpty)
+    }
+  }
+
   func testOldCardMouseAndMenuCannotPasteOrDeleteDuringDebounce() throws {
     try withPanel { controller, search, editor in
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
