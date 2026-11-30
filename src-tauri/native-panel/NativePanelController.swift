@@ -281,6 +281,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   private var previewEscapeMonitor: Any?
   private var transition = 0
   private var starting = true
+  private var queueButtonPressed = false
+  private var blurAfterQueuePress = false
   private var hiding = false
   private var viewportScheduled = false
   private var lastViewport = ""
@@ -316,7 +318,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     window.isReleasedWhenClosed = false
     window.hidesOnDeactivate = false
     window.acceptsMouseMovedEvents = true
-    window.level = NSWindow.Level(rawValue: 103)
+    // Keep the docked panel above the Dock and leave room for the queue below the menu bar.
+    window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 2)
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     window.delegate = self
     window.keyHandler = { [weak self] event in self?.key(event) ?? false }
@@ -443,10 +446,22 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       if let intro = self?.onboarding { intro.model.perform("cancel") }
       else { self?.dismiss() }
     }
-    toolbar.onPasteQueue = { [weak self] in
+    toolbar.onPasteQueuePress = { [weak self] pressed in
       guard let self else { return }
+      self.queueButtonPressed = pressed
+      guard !pressed, self.blurAfterQueuePress else { return }
+      self.blurAfterQueuePress = false
+      // SwiftUI may report the release before it dispatches the button action.
+      DispatchQueue.main.async { [weak self] in self?.reportFocusLoss() }
+    }
+    toolbar.onPasteQueue = { [weak self] in
+      guard let self, !self.closed, !self.hiding else { return }
       self.previews.clear()
-      self.menuRun("paste-queue-toggle", [:], success: nil, reload: false)
+      self.bridge.send("paste-queue-toggle") { [weak self] result in
+        guard let self, !self.closed, case .failure(let error) = result else { return }
+        self.showMessage(self.local("Action failed: \(error.localizedDescription)",
+          "操作失败：\(error.localizedDescription)"))
+      }
     }
     toolbar.onSettings = { [weak self] in self?.bridge.send("settings") }
     toolbar.onDiagnostics = { [weak self] in self?.setInfoVisible(self?.infoBar.isHidden ?? true) }
@@ -858,13 +873,20 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
   private func scheduleFocusLoss(forceDuringStart: Bool = false) {
     guard onboarding == nil else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-      guard let self, !self.closed, (!self.starting || forceDuringStart),
-        self.window.attachedSheet == nil, !self.dragging,
-        PanelTabEditorWindow.allowsParentBlur(editorOpen: self.tabEditor != nil,
-          applicationActive: NSApp.isActive, parentKey: self.window.isKeyWindow,
-          nonActivating: self.window.styleMask.contains(.nonactivatingPanel))
-      else { return }
-      self.bridge.send("blur")
+      self?.reportFocusLoss(forceDuringStart: forceDuringStart)
+    }
+  }
+  private func reportFocusLoss(forceDuringStart: Bool = false) {
+    guard !closed, !hiding, onboarding == nil, (!starting || forceDuringStart || !NSApp.isActive),
+      window.attachedSheet == nil, !dragging,
+      PanelTabEditorWindow.allowsParentBlur(editorOpen: tabEditor != nil,
+        applicationActive: NSApp.isActive, parentKey: window.isKeyWindow,
+        nonActivating: window.styleMask.contains(.nonactivatingPanel))
+    else { return }
+    if queueButtonPressed {
+      blurAfterQueuePress = true
+    } else {
+      bridge.send("blur")
     }
   }
   private func changeFilter(_ index: Int, revalidatePreview: Bool = false) {
@@ -2048,4 +2070,17 @@ public func vpasteNativePanelClose(_ animated: Bool) {
 @_cdecl("vpaste_native_panel_activate")
 public func vpasteNativePanelActivate(_ toggle: Bool) -> Bool {
   MainActor.assumeIsolated { panelController?.activate(toggle: toggle) ?? false }
+}
+@_cdecl("vpaste_native_panel_order_queue")
+public func vpasteNativePanelOrderQueue(
+  _ pointer: UnsafeMutableRawPointer, _ x: Double, _ y: Double, _ width: Double, _ height: Double
+) {
+  MainActor.assumeIsolated {
+    let window = Unmanaged<NSWindow>.fromOpaque(pointer).takeUnretainedValue()
+    window.setContentSize(NSSize(width: width, height: height))
+    let desktopTop = CGFloat(CGDisplayPixelsHigh(CGMainDisplayID()))
+    window.setFrameTopLeftPoint(NSPoint(x: x, y: desktopTop - y))
+    window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+    window.orderFrontRegardless()
+  }
 }
