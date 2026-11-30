@@ -1,3 +1,4 @@
+import { matchesKeyboardShortcut } from "../../../src/clipboard/clipboardInteractions";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -220,5 +221,189 @@ describe("Shortcut settings recorder", () => {
         const recorder = screen.getByRole("button", { name: /settings\.shortcuts\.main.*Alt \+ V/ });
         expect(alert).toHaveTextContent("settings.shortcut.requiresModifier");
         expect(recorder).toHaveAttribute("aria-describedby", alert.id);
+    });
+
+    it.each([
+        ["Process key", { key: "Process", code: "KeyK", ctrlKey: true }],
+        ["composing Process key", { key: "Process", code: "KeyK", ctrlKey: true, isComposing: true }],
+        ["active IME composition", { key: "k", code: "KeyK", ctrlKey: true, isComposing: true }],
+        ["IME key code 229", { key: "k", code: "KeyK", ctrlKey: true, keyCode: 229 }],
+        ["Unidentified key", { key: "Unidentified", code: "KeyK", ctrlKey: true }],
+    ])("keeps %s out of shortcut registration and saving", async (_label, eventInit) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+        const invoke = vi.fn(async () => ({ registered: true, conflict: false }));
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as unknown as SettingsBridge["listen"],
+            open: vi.fn(),
+            save: vi.fn(),
+            convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(),
+            hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+            </AppThemeProvider>,
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, eventInit);
+
+        expect(invoke).not.toHaveBeenCalledWith("check_main_shortcut_registration", expect.anything());
+        await act(async () => {});
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["Win32", { key: "ù", code: "Quote" }],
+        ["Win32", { key: "@", code: "KeyQ", modifierAltGraph: true }],
+        ["Win32", { key: "1", code: "Digit1", modifierAltGraph: true }],
+        ["MacIntel", { key: "Enter", code: "Enter", shiftKey: true, keyCode: 229 }],
+    ] as const)("keeps layout and IME input out of the paste recorder on %s (%o)", async (platform, eventInit) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+        const onSave = vi.fn(async () => null);
+        render(<AppThemeProvider>
+            <ShortcutSettings bridge={{} as SettingsBridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+        </AppThemeProvider>);
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.pasteText/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.pasteText.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, eventInit);
+        await act(async () => {});
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [{ key: "!", code: "Digit1", ctrlKey: true, shiftKey: true }, "Control+Shift+1", "Ctrl + Shift + 1"],
+        [{ key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "Control+Shift+=", "Ctrl + Shift + ="],
+        [{ key: "√", code: "KeyV", altKey: true }, "Alt+V", "Option + V"],
+        [{ key: "Dead", code: "KeyE", altKey: true, keyCode: 229 }, "Alt+E", "Option + E"],
+    ] as const)("matches the same event used to record %s as %s", async (eventInit, expected, label) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const onSave = vi.fn(async (_config: typeof DEFAULT_CONFIG) => null);
+        const view = (config = DEFAULT_CONFIG) => <AppThemeProvider>
+            <ShortcutSettings bridge={{} as SettingsBridge} config={config} onSave={onSave} t={key => key} />
+        </AppThemeProvider>;
+        const { rerender } = render(view());
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.pasteText/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.pasteText.*settings\.shortcut\.recording/ });
+        const event = new KeyboardEvent("keydown", { ...eventInit, bubbles: true });
+        if ("keyCode" in eventInit) Object.defineProperty(event, "keyCode", { value: eventInit.keyCode });
+        fireEvent(recorder, event);
+        await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+        const saved = onSave.mock.calls[0][0];
+        expect(saved.shortcut_keys.paste_into_plain_text).toBe(expected);
+        rerender(view(saved));
+        expect(await screen.findByRole("button", { name: `settings.shortcuts.pasteText: ${label}` })).toBeInTheDocument();
+        expect(matchesKeyboardShortcut(event, saved.shortcut_keys.paste_into_plain_text)).toBe(true);
+    });
+
+    it("records Option + V on macOS via physical key code instead of the composed √ character", async () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const invoke = vi.fn(async (command: string) => {
+            if (command === "check_main_shortcut_registration") return { registered: true, conflict: false };
+            return null;
+        });
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as unknown as SettingsBridge["listen"],
+            open: vi.fn(),
+            save: vi.fn(),
+            convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(),
+            hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+            </AppThemeProvider>,
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main.*Option \+ V/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, { key: "√", code: "KeyV", altKey: true });
+
+        await waitFor(() => expect(invoke).toHaveBeenCalledWith("check_main_shortcut_registration", { shortcut: "Alt+V" }));
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+            ...DEFAULT_CONFIG,
+            shortcut_keys: {
+                ...DEFAULT_CONFIG.shortcut_keys,
+                main_window: "Alt+V",
+            },
+        }));
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ["Option + Shift + V", { key: "◊", code: "KeyV", altKey: true, shiftKey: true }, "Alt+Shift+V"],
+        ["Option + E dead key", { key: "Dead", code: "KeyE", altKey: true }, "Alt+E"],
+        ["Ctrl + Shift + 1", { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true }, "Control+Shift+1"],
+        ["Ctrl + Shift + =", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "Control+Shift+="],
+    ])("resolves physical key codes for %s on macOS", async (_label, eventInit, expected) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const invoke = vi.fn(async () => ({ registered: true, conflict: false }));
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as unknown as SettingsBridge["listen"],
+            open: vi.fn(),
+            save: vi.fn(),
+            convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(),
+            hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+            </AppThemeProvider>,
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.pasteQueue/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.pasteQueue.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, eventInit);
+
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+            ...DEFAULT_CONFIG,
+            shortcut_keys: {
+                ...DEFAULT_CONFIG.shortcut_keys,
+                paste_queue_toggle: expected,
+            },
+        }));
+    });
+
+    it.each([
+        ["Option + Space", { key: "\u00A0", code: "Space", altKey: true }, "settings.shortcut.unsupportedSystem"],
+        ["Option + 1", { key: "¡", code: "Digit1", altKey: true }, "settings.shortcut.quickInputConflict"],
+        ["Option + 5 (German layout)", { key: "[", code: "Digit5", altKey: true }, "settings.shortcut.quickInputConflict"],
+        ["unresolvable Dead key", { key: "Dead", code: "", altKey: true }, "settings.shortcut.invalid"],
+    ])("still enforces shortcut policies for %s on macOS", async (_label, eventInit, expectedAlert) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        const bridge: SettingsBridge = {
+            invoke: vi.fn(async () => null) as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as unknown as SettingsBridge["listen"],
+            open: vi.fn(),
+            save: vi.fn(),
+            convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(),
+            hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+            </AppThemeProvider>,
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, eventInit);
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(expectedAlert);
+        expect(onSave).not.toHaveBeenCalled();
     });
 });

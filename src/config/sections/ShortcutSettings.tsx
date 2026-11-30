@@ -1,7 +1,14 @@
 import * as React from "react";
 import { ButtonBase, Stack, Switch } from "@mui/material";
 import { error } from "@tauri-apps/plugin-log";
-import { formatShortcutLabel, getModifierDisplayLabel, isMacPlatform, isWindowsPlatform } from "../../shortcutDisplay";
+import {
+    formatShortcutLabel,
+    getModifierDisplayLabel,
+    isMacPlatform,
+    isWindowsPlatform,
+    resolveShortcutEventKey,
+    shouldIgnoreShortcutEvent,
+} from "../../shortcutDisplay";
 import type { SettingsBridge } from "../SettingsBridge";
 import type { SettingsSectionProps, Shortcutkey, ShortcutRegistrationInfo, SettingsSaveInfo, TFunction } from "../settingsTypes";
 import { classes } from "../../ui/classNames";
@@ -68,10 +75,13 @@ function isReservedPasteAsTextShortcut(value: string) {
         || ["enter", "f2"].includes(normalizeShortcutForPolicy(value));
 }
 
-function isUnsupportedRecordedKey(event?: React.KeyboardEvent) {
-    return event?.key === "Dead" || event?.key === "Unidentified" || event?.key === "Process";
-}
-
+const MODIFIER_KEYS = new Set(["META", "CONTROL", "ALT", "SHIFT", "ALTGRAPH", "OS"]);
+const MODIFIER_CODES = new Set([
+    "MetaLeft", "MetaRight",
+    "ControlLeft", "ControlRight",
+    "AltLeft", "AltRight",
+    "ShiftLeft", "ShiftRight",
+]);
 function getErrorText(errorValue: unknown): string {
     if (errorValue instanceof Error) return errorValue.message;
     if (typeof errorValue === "string") return errorValue;
@@ -82,9 +92,6 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     const quickInputModifier = getModifierDisplayLabel("alt");
 
     const validateMainWindowShortcut = (value: string, event?: React.KeyboardEvent) => {
-        if (isUnsupportedRecordedKey(event)) {
-            return t("settings.shortcut.invalid");
-        }
         if (!hasShortcutModifier(value)) {
             return t("settings.shortcut.requiresModifier");
         }
@@ -108,9 +115,6 @@ export default function ShortcutSettings({ bridge, config, t, onSave }: Settings
     };
 
     const validatePasteAsTextShortcut = (value: string, event?: React.KeyboardEvent) => {
-        if (isUnsupportedRecordedKey(event)) {
-            return t("settings.shortcut.invalid");
-        }
         if (isReservedQuickInputShortcut(value) || isReservedQuickInputShortcutEvent(event)) {
             return t("settings.shortcut.quickInputConflict", { modifier: quickInputModifier });
         }
@@ -328,23 +332,27 @@ function ShortcutItem({ label, value, nativeRecordingBridge, onChange, onRecordi
             return;
         }
 
+        if (shouldIgnoreShortcutEvent(e.nativeEvent)
+            || MODIFIER_KEYS.has(e.key?.toUpperCase())
+            || MODIFIER_CODES.has(e.code)) return;
+
         const modifiers = [];
         if (e.metaKey) modifiers.push(isWindowsPlatform() ? 'Super' : 'Command');
         if (e.ctrlKey) modifiers.push('Control');
         if (e.altKey) modifiers.push('Alt');
         if (e.shiftKey) modifiers.push('Shift');
 
-        const rawKey = e.key;
-        const keyUpper = rawKey.toUpperCase();
-        if (['META', 'CONTROL', 'ALT', 'SHIFT'].includes(keyUpper)) return;
-
-        const key = rawKey === " " ? "Space" : rawKey.length === 1 ? rawKey.toUpperCase() : formatShortcutLabel(rawKey).replace(/\s\+\s/g, "+");
-        const shortcut = [...modifiers, key].join('+');
-        saveShortcut(shortcut, e);
+        const key = resolveShortcutEventKey(e.nativeEvent);
+        saveShortcut(key ? [...modifiers, key].join('+') : null, e);
     };
 
-    const saveShortcut = (shortcut: string, event?: React.KeyboardEvent) => {
+    const saveShortcut = (shortcut: string | null, event?: React.KeyboardEvent) => {
         if (!recordingActive.current || saving.current) return;
+        if (!shortcut) {
+            setErrorMessage(t("settings.shortcut.invalid"));
+            stopRecordingAndRestore();
+            return;
+        }
         const validationError = validate?.(shortcut, event);
         if (validationError) {
             setErrorMessage(validationError);
