@@ -1777,3 +1777,25 @@ One session can cover several rows; no per-control review round trip is needed.
 [motion-tokens]: ../../../src/ui/motion/tokens.json
 [motion]: ../../../src-tauri/native-demo/windows/winui/WinUiMotion.h
 [build]: ../../../src-tauri/build.rs
+
+## 2026-11-30 copy-only card context action
+
+- **S:** The macOS and Windows native card menus offer “仅复制” / “Copy” next to
+  “复制并粘贴” / “Copy and paste”. The new entry dispatches the existing
+  original-format `copy` operation without hiding the panel or requesting a
+  paste. Queue-selection menus remain without either copy action.
+- **U:** Fifteen macOS context-menu XCTest cases and the two focused copy/paste
+  controller cases passed in an isolated test bundle. The copy-only case proves
+  that the clicked card sends `copy` with `plain = false` and no `paste` request.
+  Five WinUI presentation unit tests and macOS `cargo check` also passed.
+- **X:** The WinUI card-menu probe now requires the Copy entry on every fixture
+  type, checks its Ctrl+C hint and visual order, and verifies copy-only versus
+  copy-and-paste requests through the test bridge. This Windows-only probe was
+  updated but not executed on the macOS development host.
+- **A:** The local macOS app bundle was built, its ad-hoc signature verified,
+  installed at `/Applications/vPaste.app`, and launched successfully. The
+  installed executable hash matched the build. The context menu itself was not
+  exercised against the real clipboard.
+- **M:** Physical clipboard contents, focus retention, and Windows rendering
+  still require desktop verification. No physical-input or external-target
+  result is inferred from the synthetic tests.

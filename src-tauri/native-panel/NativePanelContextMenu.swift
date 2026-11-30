@@ -2,7 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum PanelMenuAction: Equatable {
-  case copyAndPaste, pastePlainText
+  case copyAndPaste, copy, pastePlainText
   case preview, editText, viewImageText, favorite(Bool), createTag, retryTags
   case assignTag(PanelTag), removeAllTags, removeTag(PanelTag)
   case exportImage, openFolder, copyFolder, copyColor(String), delete
@@ -31,6 +31,7 @@ struct PanelColorOption: Decodable, Equatable {
 enum PanelContextMenu {
   private static let labels: [String: (String, String)] = [
     "copyAndPaste": ("Copy and paste", "复制并粘贴"),
+    "copy": ("Copy", "仅复制"),
     "preview": ("Preview", "预览"),
     "editText": ("Edit text", "编辑文本"),
     "imageText": ("Recognize text in image", "识别图片文字"),
@@ -121,6 +122,7 @@ enum PanelContextMenu {
     var options: [PanelMenuOption] = []
     if !queueActive {
       options.append(PanelMenuOption(title: l("copyAndPaste"), action: .copyAndPaste))
+      options.append(PanelMenuOption(title: l("copy"), action: .copy))
     }
     options.append(PanelMenuOption(title: l("preview"), action: .preview))
     if isEditableText(card.itemType) {
@@ -172,7 +174,7 @@ enum PanelContextMenu {
     }
     if isTextLike(card.itemType) {
       options.insert(PanelMenuOption(title: l("pastePlainText"), action: .pastePlainText),
-        at: queueActive ? options.count : 1)
+        at: queueActive ? options.count : 2)
     }
     options += [.separator, PanelMenuOption(title: l("deleteRecord"), action: .delete, danger: true)]
     return options

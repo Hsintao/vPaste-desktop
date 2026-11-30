@@ -2830,6 +2830,13 @@ winrt::Microsoft::UI::Xaml::Controls::MenuFlyout EnsureCardContextMenu(
     pasteItem.Click([rowHash, requestCardAction](auto const &, auto const &) {
         (void)requestCardAction(L"paste", rowHash, {});
     });
+    MenuFlyoutItem copyItem;
+    copyItem.Text(Text(L"仅复制", L"Copy"));
+    copyItem.Icon(SymbolIcon{Symbol::Copy});
+    copyItem.KeyboardAcceleratorTextOverride(L"Ctrl+C");
+    copyItem.Click([rowHash, requestCardAction](auto const &, auto const &) {
+        (void)requestCardAction(L"copy", rowHash, {});
+    });
     MenuFlyoutItem deleteItem;
     deleteItem.Text(Text(L"删除记录", L"Delete record"));
     deleteItem.Icon(SymbolIcon{Symbol::Delete});
@@ -2880,6 +2887,7 @@ winrt::Microsoft::UI::Xaml::Controls::MenuFlyout EnsureCardContextMenu(
             g_behavior.plainBinding.key ? vpaste::winui::ShortcutLabel(g_behavior.plainShortcut) : L"");
         flyout.Items().Append(menuExtras.pastePlain);
     }
+    flyout.Items().Append(copyItem);
     flyout.Items().Append(pasteItem);
     // 保留的卡片可能跨越多轮标签变更，打开时动态刷新标签子菜单与延迟到达的详情操作。
     const auto createTagRequested = std::make_shared<bool>(false);
@@ -10144,11 +10152,13 @@ winrt::Windows::Foundation::IAsyncAction CheckCardContextMenu(
         for (std::size_t i = 0; i < g_panel.rows.size(); ++i) {
             const auto items = menuFor(i).Items();
             const auto paste = items.GetAt(items.Size() - 1).as<MenuFlyoutItem>();
+            const auto copy = find(items, L"Copy").try_as<MenuFlyoutItem>();
             const auto preview = find(items, L"Preview").try_as<MenuFlyoutItem>();
             const auto deletion = find(items, L"Delete record").try_as<MenuFlyoutItem>();
             winrt::check_hresult(paste.Text() == L"Copy and paste" && paste.KeyboardAcceleratorTextOverride() == L"Enter" &&
+                copy && copy.KeyboardAcceleratorTextOverride() == L"Ctrl+C" &&
                 preview && preview.KeyboardAcceleratorTextOverride() == L"Space" &&
-                !find(items, L"Copy") && !find(items, L"Copy as plain text") && !find(items, L"Add to paste queue") &&
+                !find(items, L"Copy as plain text") && !find(items, L"Add to paste queue") &&
                 deletion && deletion.KeyboardAcceleratorTextOverride() == L"Delete" ? S_OK : E_FAIL);
         }
         const auto textItems = menuFor(0).Items();
@@ -10169,8 +10179,8 @@ winrt::Windows::Foundation::IAsyncAction CheckCardContextMenu(
             popup.ShowAt(surface);
             co_await NextNativeFrame();
             const auto labels = index == 0
-                ? std::vector<const wchar_t *>{L"Delete record", L"Tags", L"Add favorite", L"Edit text", L"Preview", L"Paste as plain text", L"Copy and paste"}
-                : std::vector<const wchar_t *>{L"Delete record", L"Open containing folder", L"Copy containing folder", L"Tags", L"Add favorite", L"Preview", L"Copy and paste"};
+                ? std::vector<const wchar_t *>{L"Delete record", L"Tags", L"Add favorite", L"Edit text", L"Preview", L"Paste as plain text", L"Copy", L"Copy and paste"}
+                : std::vector<const wchar_t *>{L"Delete record", L"Open containing folder", L"Copy containing folder", L"Tags", L"Add favorite", L"Preview", L"Copy", L"Copy and paste"};
             float previousBottom = -INFINITY;
             for (const auto label : labels) {
                 const auto command = find(popup.Items(), label);
@@ -10294,6 +10304,11 @@ winrt::Windows::Foundation::IAsyncAction CheckCardContextMenu(
         before = requests.size();
         RequestSelectedAction(L"copy");
         winrt::check_hresult(sent(before, L"copy", L"menu-image") == 1 && !sent(before, L"paste", L"menu-image") ? S_OK : E_FAIL);
+        co_await show();
+        before = requests.size();
+        invoke(find(menu.Items(), L"Copy")); co_await NextNativeFrame();
+        winrt::check_hresult(sent(before, L"copy", L"menu-text") == 1 && !sent(before, L"paste", L"menu-text") ? S_OK : E_FAIL);
+        co_await closeMenu(menu);
         co_await show();
         before = requests.size();
         invoke(find(menu.Items(), L"Copy and paste")); co_await NextNativeFrame();

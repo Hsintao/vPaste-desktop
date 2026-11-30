@@ -1955,6 +1955,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     switch menuAction {
     case .copyAndPaste:
       if !pasteQueue.active { perform("paste", hash: hash) }
+    case .copy:
+      if !pasteQueue.active { perform("copy", hash: hash) }
     case .preview: previews.open(PanelPreviewItem(hash: hash, itemType: card.itemType))
     case .editText: menuRun("edit", ["hash": hash], success: nil, reload: false)
     case .viewImageText: menuRun("ocr", ["hash": hash], success: nil, reload: false)
