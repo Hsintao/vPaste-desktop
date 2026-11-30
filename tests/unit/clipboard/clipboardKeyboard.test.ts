@@ -35,6 +35,16 @@ describe("clipboardKeyDownAction", () => {
         expect(clipboardKeyDownAction(keyDown(key), context())).toEqual({ type: "toggle-preview" });
     });
 
+    it.each([
+        ["1", { altKey: true, modifierAltGraph: true }],
+        ["Process", { altKey: true, code: "Digit1" }],
+        ["Unidentified", { altKey: true, code: "Digit1" }],
+    ] as const)("ignores %s before resolving paste and quick input", (key, init) => {
+        const input = document.createElement("input");
+        const state = context({ isMac: key !== "1", searchInput: input, searchOpen: true, pasteAsTextShortcut: "Alt+1" });
+        expect(clipboardKeyDownAction(keyDown(key, init, input), state)).toBeNull();
+    });
+
     it("cycles categories with Control+Tab on both platforms independently of Tab selection", () => {
         for (const isMac of [false, true]) {
             for (const tabQuickSelectEnabled of [false, true]) {
