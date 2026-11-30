@@ -41,6 +41,27 @@ final class NativePanelTabEditorTests: XCTestCase {
     XCTAssertTrue(PanelTabEditorWindow.allowsParentBlur(editorOpen: false, applicationActive: false, parentKey: true))
     XCTAssertTrue(PanelTabEditorWindow.allowsParentBlur(editorOpen: false, applicationActive: true, parentKey: false))
     XCTAssertFalse(PanelTabEditorWindow.allowsParentBlur(editorOpen: false, applicationActive: true, parentKey: true))
+    XCTAssertFalse(PanelTabEditorWindow.allowsParentBlur(editorOpen: true, applicationActive: false, parentKey: false, nonActivating: true))
+    XCTAssertFalse(PanelTabEditorWindow.allowsParentBlur(editorOpen: false, applicationActive: false, parentKey: true, nonActivating: true))
+    XCTAssertTrue(PanelTabEditorWindow.allowsParentBlur(editorOpen: false, applicationActive: false, parentKey: false, nonActivating: true))
+  }
+
+  func testTabEditorPanelIsNonActivatingFullscreenOverlay() throws {
+    _ = NSApplication.shared
+    let screen = try XCTUnwrap(NSScreen.main)
+    let parent = NativeHistoryPanel(dockedFrame: NSRect(x: 40, y: 80, width: 300, height: 300))
+    defer { parent.close() }
+    let data = try decode(#"{"kind":"record","name":"Notes","emojis":["📌"]}"#)
+    let editor = PanelTabEditor(data: data, chinese: false, onSave: { _ in }, onCancel: {})
+    defer { editor.close() }
+    editor.show(parent: parent, anchor: NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY))
+    let child = try XCTUnwrap(parent.childWindows?.first as? NSPanel)
+    XCTAssertTrue(child.styleMask.contains(.nonactivatingPanel))
+    XCTAssertTrue(child.isFloatingPanel)
+    XCTAssertFalse(child.becomesKeyOnlyIfNeeded)
+    XCTAssertTrue(child.collectionBehavior.contains(.canJoinAllSpaces))
+    XCTAssertTrue(child.collectionBehavior.contains(.fullScreenAuxiliary))
+    XCTAssertTrue(child.collectionBehavior.contains(.ignoresCycle))
   }
 
   func testFilterDefaultsAndRecordPayload() throws {
@@ -196,6 +217,43 @@ final class NativePanelTabEditorTests: XCTestCase {
     XCTAssertEqual(cancellationCount, 1)
     XCTAssertTrue(parent.childWindows?.isEmpty ?? true)
     XCTAssertFalse(editor.isKeyWindow)
+  }
+
+  func testEditorPublishesKeyLossReactivationAndClose() throws {
+    _ = NSApplication.shared
+    let parent = NativeHistoryPanel(dockedFrame: NSRect(x: 40, y: 80, width: 300, height: 300))
+    parent.alphaValue = 0
+    parent.orderFrontRegardless()
+    defer { parent.close() }
+    let other = PanelTabEditorWindow(contentRect: parent.frame, styleMask: [.titled, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    other.isReleasedWhenClosed = false
+    other.alphaValue = 0
+    defer { other.close() }
+    let editor = PanelTabEditor(data: try decode(#"{"kind":"record","name":"Original"}"#),
+      chinese: false, onSave: { _ in }, onCancel: {})
+    defer { editor.close() }
+    var keyChanges: [Bool] = []
+    editor.onKeyChange = { keyChanges.append($0) }
+    editor.show(parent: parent, anchor: .zero)
+    let child = try XCTUnwrap(parent.childWindows?.first)
+    child.alphaValue = 0
+    XCTAssertTrue(child.isKeyWindow)
+    XCTAssertEqual(keyChanges, [true])
+
+    other.orderFrontRegardless()
+    other.makeKeyAndOrderFront(nil)
+    XCTAssertFalse(child.isKeyWindow)
+    XCTAssertEqual(keyChanges, [true, false])
+
+    editor.activate()
+    XCTAssertTrue(child.isKeyWindow)
+    XCTAssertEqual(keyChanges, [true, false, true])
+
+    editor.close()
+    XCTAssertFalse(child.isKeyWindow)
+    other.makeKeyAndOrderFront(nil)
+    XCTAssertEqual(keyChanges, [true, false, true, false])
   }
 
   func testWindowDoesNotSubmitOrCancelFromMarkedText() throws {

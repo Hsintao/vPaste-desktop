@@ -138,8 +138,21 @@ final class PanelTabEditorWindow: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
 
-  static func allowsParentBlur(editorOpen: Bool, applicationActive: Bool, parentKey: Bool) -> Bool {
-    !editorOpen && (!parentKey || !applicationActive)
+  static func allowsParentBlur(
+    editorOpen: Bool,
+    applicationActive: Bool,
+    parentKey: Bool,
+    nonActivating: Bool = false
+  ) -> Bool {
+    !editorOpen && (!parentKey || (!nonActivating && !applicationActive))
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if let editor = firstResponder as? NSTextView,
+      NativeHistoryPanel.forwardStandardTextEditShortcut(event, to: editor, sender: self) {
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
   }
 
   static func shortcut(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, composing: Bool) -> Shortcut? {
@@ -206,6 +219,8 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
   private let originalNameBody: String
   private var prefix: String
   private var active = false
+  private var keyObservers: [NSObjectProtocol] = []
+  var onKeyChange: ((Bool) -> Void)?
   private var busy = false
 
   init(data: PanelTabEditorData, chinese: Bool, onSave: @escaping ([String: Any]) -> Void,
@@ -220,8 +235,11 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     self.originalNameBody = data.applyingEmoji("", to: data.name)
     self.prefix = originalPrefix
     panel = PanelTabEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 316, height: 100),
-      styleMask: [.titled, .utilityWindow], backing: .buffered, defer: false)
+      styleMask: [.titled, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
     super.init()
+    panel.isFloatingPanel = true
+    panel.becomesKeyOnlyIfNeeded = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     panel.isReleasedWhenClosed = false
     panel.isMovable = false
     panel.hidesOnDeactivate = false
@@ -241,9 +259,26 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     buildForm()
   }
 
-  var isKeyWindow: Bool {
-    panel.isKeyWindow || emojiPopover.contentViewController?.view.window?.isKeyWindow == true
-      || sourcePopover.contentViewController?.view.window?.isKeyWindow == true
+  private var windows: [NSWindow] {
+    [panel, emojiPopover.contentViewController?.view.window,
+      sourcePopover.contentViewController?.view.window].compactMap { $0 }
+  }
+
+  var isKeyWindow: Bool { windows.contains { $0.isKeyWindow } }
+
+  private func observeKeyChanges() {
+    let center = NotificationCenter.default
+    keyObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+        MainActor.assumeIsolated {
+          guard let self, let changed = notification.object as? NSWindow else { return }
+          let windows = self.windows
+          guard windows.contains(where: { $0 === changed }) else { return }
+          self.onKeyChange?(name == NSWindow.didBecomeKeyNotification
+            || windows.contains { $0 !== changed && $0.isKeyWindow })
+        }
+      }
+    }
   }
 
   func show(parent: NSWindow, anchor: NSPoint) {
@@ -260,22 +295,27 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     }
     parent.addChildWindow(panel, ordered: .above)
     panel.initialFirstResponder = name
+    observeKeyChanges()
     activate()
     panel.makeFirstResponder(name)
   }
 
   func activate() {
     guard active, !isKeyWindow else { return }
+    panel.orderFrontRegardless()
     panel.makeKeyAndOrderFront(nil)
   }
 
   func close() {
     guard active else { return }
     active = false
+    for observer in keyObservers { NotificationCenter.default.removeObserver(observer) }
+    keyObservers.removeAll()
     closePopovers()
     sourceIconMedia.clear()
     panel.parent?.removeChildWindow(panel)
     panel.close()
+    onKeyChange?(false)
   }
 
   func reportError(_ text: String) {

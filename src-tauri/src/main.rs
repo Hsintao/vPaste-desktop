@@ -2539,23 +2539,30 @@ fn activate_native_window(window: &tauri::WebviewWindow, context: &str) {
     let window_clone = window.clone();
     let context_for_thread = context.to_string();
     if let Err(err) = window.run_on_main_thread(move || unsafe {
-        let app = NSApplication::sharedApplication(nil);
-        if app != nil {
-            app.activateIgnoringOtherApps_(YES);
-        }
-
         match window_clone.ns_window() {
             Ok(ns_window) => {
                 let ns_window = ns_window as id;
                 if ns_window != nil {
                     ns_window.orderFrontRegardless();
+                }
+                let app = NSApplication::sharedApplication(nil);
+                if app != nil {
+                    app.activateIgnoringOtherApps_(YES);
+                }
+                if ns_window != nil {
                     ns_window.makeKeyAndOrderFront_(nil);
                 }
             }
-            Err(err) => error!(
-                "Failed to get macOS native window for {}: {:?}",
-                context_for_thread, err
-            ),
+            Err(err) => {
+                let app = NSApplication::sharedApplication(nil);
+                if app != nil {
+                    app.activateIgnoringOtherApps_(YES);
+                }
+                error!(
+                    "Failed to get macOS native window for {}: {:?}",
+                    context_for_thread, err
+                )
+            }
         }
     }) {
         error!(
@@ -13180,6 +13187,38 @@ extern "C" {
 }
 
 #[cfg(target_os = "macos")]
+fn handle_paste_queue_macos_key_event(
+    state: &mut PasteQueueMacInputState,
+    down: bool,
+    exact_command: bool,
+    active: bool,
+    editor_focused: bool,
+    native_panel_key: bool,
+    foreground_pid: impl FnOnce() -> Option<i32>,
+    mut enqueue: impl FnMut(i32),
+) -> bool {
+    if down {
+        if !state.v_down {
+            let target_pid = (exact_command
+                && !native_panel_key
+                && paste_queue_shortcut_allowed(active, editor_focused))
+            .then(foreground_pid)
+            .flatten()
+            .filter(|&pid| pid != std::process::id() as i32);
+            state.swallow_v = target_pid.is_some();
+            if let Some(target_pid) = target_pid {
+                enqueue(target_pid);
+            }
+        }
+        state.v_down = true;
+        state.swallow_v
+    } else {
+        state.v_down = false;
+        std::mem::take(&mut state.swallow_v)
+    }
+}
+
+#[cfg(target_os = "macos")]
 unsafe extern "C" fn paste_queue_macos_event_callback(
     _proxy: *mut std::ffi::c_void,
     event_type: u32,
@@ -13220,40 +13259,69 @@ unsafe extern "C" fn paste_queue_macos_event_callback(
     let mut state = PASTE_QUEUE_MAC_INPUT_STATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if event_type == KEY_DOWN {
+    let exact_command = event_type == KEY_DOWN && {
         let flags = CGEventGetFlags(event);
-        let exact_command = flags & FLAG_COMMAND != 0
-            && flags & (FLAG_SHIFT | FLAG_CONTROL | FLAG_ALTERNATE | FLAG_SECONDARY_FN) == 0;
-        if !state.v_down {
-            let target_pid = (exact_command
-                && paste_queue_shortcut_allowed(
-                    paste_queue::is_active(),
-                    TEXT_EDITOR_FOCUSED.load(Ordering::SeqCst),
-                ))
-            .then(|| macos_foreground_app_pid())
-            .flatten()
-            .filter(|&pid| pid != std::process::id() as i32);
-            state.swallow_v = target_pid.is_some();
-            if state.swallow_v {
-                let _ = enqueue_paste_queue_request(
-                    None,
-                    PasteQueueRequestOrigin::Shortcut,
-                    target_pid,
-                );
-            }
-        }
-        state.v_down = true;
-        if state.swallow_v {
-            CGEventSetType(event, NULL_EVENT);
-        }
-    } else {
-        state.v_down = false;
-        if state.swallow_v {
-            state.swallow_v = false;
-            CGEventSetType(event, NULL_EVENT);
-        }
+        flags & FLAG_COMMAND != 0
+            && flags & (FLAG_SHIFT | FLAG_CONTROL | FLAG_ALTERNATE | FLAG_SECONDARY_FN) == 0
+    };
+    let intercept = handle_paste_queue_macos_key_event(
+        &mut state,
+        event_type == KEY_DOWN,
+        exact_command,
+        paste_queue::is_active(),
+        TEXT_EDITOR_FOCUSED.load(Ordering::SeqCst),
+        native_panel::is_key_window(),
+        || macos_foreground_app_pid(),
+        |target_pid| {
+            let _ = enqueue_paste_queue_request(
+                None,
+                PasteQueueRequestOrigin::Shortcut,
+                Some(target_pid),
+            );
+        },
+    );
+    if intercept {
+        CGEventSetType(event, NULL_EVENT);
     }
     event
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod paste_queue_macos_keyboard_regression_tests {
+    use super::{handle_paste_queue_macos_key_event, PasteQueueMacInputState};
+
+    fn key_event(
+        state: &mut PasteQueueMacInputState,
+        down: bool,
+        native_panel_key: bool,
+        requests: &mut Vec<i32>,
+    ) -> bool {
+        handle_paste_queue_macos_key_event(
+            state,
+            down,
+            true,
+            true,
+            false,
+            native_panel_key,
+            || Some(4242),
+            |pid| requests.push(pid),
+        )
+    }
+
+    #[test]
+    fn native_panel_focus_passes_paste_through_then_restores_external_queue_shortcut() {
+        let mut state = PasteQueueMacInputState::default();
+        let mut requests = Vec::new();
+
+        assert!(!key_event(&mut state, true, true, &mut requests));
+        assert!(requests.is_empty());
+        assert!(!key_event(&mut state, false, true, &mut requests));
+
+        assert!(key_event(&mut state, true, false, &mut requests));
+        assert_eq!(requests, [4242]);
+        assert!(key_event(&mut state, false, true, &mut requests));
+        assert_eq!(requests, [4242]);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -16047,9 +16115,7 @@ fn main() {
                 let _ = build_clipboard_window(app.handle())?;
             }
             #[cfg(target_os = "macos")]
-            if main_panel_mode::native() {
-                hide_macos_dock_icon();
-            }
+            hide_macos_dock_icon();
             initialize_paste_queue_worker(app.handle());
             get_app_data_dir();
             let handle = app.handle().clone();
