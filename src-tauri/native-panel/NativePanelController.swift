@@ -797,6 +797,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     guard !closed else { return }
     saveCheckpoint(force: true)
     closed = true
+    bridge.setKey(false)
     closeTabEditor()
     generation &+= 1
     abandonQuery()
@@ -1757,9 +1758,12 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
           self.closeTabEditor()
           if shouldRefocus { self.focus() }
         })
+        editor.onKeyChange = { [weak self] key in
+          guard let self, !self.closed else { return }
+          self.bridge.setKey(self.window.isKeyWindow || key)
+        }
         self.tabEditor = editor
         editor.show(parent: self.window, anchor: anchor)
-        self.bridge.setKey(editor.isKeyWindow)
       } catch {
         self.showMessage(self.local("Could not open tab editor: \(error.localizedDescription)",
           "无法打开标签编辑器：\(error.localizedDescription)"))

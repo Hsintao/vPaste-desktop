@@ -219,6 +219,8 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
   private let originalNameBody: String
   private var prefix: String
   private var active = false
+  private var keyObservers: [NSObjectProtocol] = []
+  var onKeyChange: ((Bool) -> Void)?
   private var busy = false
 
   init(data: PanelTabEditorData, chinese: Bool, onSave: @escaping ([String: Any]) -> Void,
@@ -257,9 +259,26 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     buildForm()
   }
 
-  var isKeyWindow: Bool {
-    panel.isKeyWindow || emojiPopover.contentViewController?.view.window?.isKeyWindow == true
-      || sourcePopover.contentViewController?.view.window?.isKeyWindow == true
+  private var windows: [NSWindow] {
+    [panel, emojiPopover.contentViewController?.view.window,
+      sourcePopover.contentViewController?.view.window].compactMap { $0 }
+  }
+
+  var isKeyWindow: Bool { windows.contains { $0.isKeyWindow } }
+
+  private func observeKeyChanges() {
+    let center = NotificationCenter.default
+    keyObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+        MainActor.assumeIsolated {
+          guard let self, let changed = notification.object as? NSWindow else { return }
+          let windows = self.windows
+          guard windows.contains(where: { $0 === changed }) else { return }
+          self.onKeyChange?(name == NSWindow.didBecomeKeyNotification
+            || windows.contains { $0 !== changed && $0.isKeyWindow })
+        }
+      }
+    }
   }
 
   func show(parent: NSWindow, anchor: NSPoint) {
@@ -276,6 +295,7 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
     }
     parent.addChildWindow(panel, ordered: .above)
     panel.initialFirstResponder = name
+    observeKeyChanges()
     activate()
     panel.makeFirstResponder(name)
   }
@@ -289,10 +309,13 @@ final class PanelTabEditor: NSObject, NSTextFieldDelegate {
   func close() {
     guard active else { return }
     active = false
+    for observer in keyObservers { NotificationCenter.default.removeObserver(observer) }
+    keyObservers.removeAll()
     closePopovers()
     sourceIconMedia.clear()
     panel.parent?.removeChildWindow(panel)
     panel.close()
+    onKeyChange?(false)
   }
 
   func reportError(_ text: String) {
