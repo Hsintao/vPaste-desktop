@@ -222,6 +222,38 @@ describe("Shortcut settings recorder", () => {
         expect(recorder).toHaveAttribute("aria-describedby", alert.id);
     });
 
+    it.each([
+        ["Process key", { key: "Process", code: "KeyK", ctrlKey: true }],
+        ["composing Process key", { key: "Process", code: "KeyK", ctrlKey: true, isComposing: true }],
+        ["active IME composition", { key: "k", code: "KeyK", ctrlKey: true, isComposing: true }],
+    ])("keeps %s out of shortcut registration and saving", async (_label, eventInit) => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+        const invoke = vi.fn(async () => ({ registered: true, conflict: false }));
+        const bridge: SettingsBridge = {
+            invoke: invoke as SettingsBridge["invoke"],
+            listen: vi.fn(async () => () => undefined) as unknown as SettingsBridge["listen"],
+            open: vi.fn(),
+            save: vi.fn(),
+            convertFileSrc: vi.fn(path => path),
+            startWindowDragging: vi.fn(),
+            hideWindow: vi.fn(),
+        };
+        const onSave = vi.fn(async () => null);
+        render(
+            <AppThemeProvider>
+                <ShortcutSettings bridge={bridge} config={DEFAULT_CONFIG} onSave={onSave} t={key => key} />
+            </AppThemeProvider>,
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /settings\.shortcuts\.main/ }));
+        const recorder = await screen.findByRole("button", { name: /settings\.shortcuts\.main.*settings\.shortcut\.recording/ });
+        fireEvent.keyDown(recorder, eventInit);
+
+        expect(invoke).not.toHaveBeenCalledWith("check_main_shortcut_registration", expect.anything());
+        await act(async () => {});
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
     it("records Option + V on macOS via physical key code instead of the composed √ character", async () => {
         vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
         const invoke = vi.fn(async (command: string) => {

@@ -1,4 +1,4 @@
-import { resolveShortcutKeyFromCode } from "../shortcutDisplay";
+import { isMacPlatform, resolveShortcutKeyFromCode } from "../shortcutDisplay";
 
 export const WHEEL_LINE_DELTA_PX = 40;
 export const WHEEL_MOUSE_TIME_CONSTANT_MS = 60;
@@ -40,11 +40,10 @@ export function matchesKeyboardShortcut(
     const modifiers = new Set(parts.slice(0, -1));
     const codeKey = resolveShortcutKeyFromCode(event.code);
     const normalizedCodeKey = codeKey ? normalizeShortcutKey(codeKey) : null;
-    const isPlainAsciiKey = /^[a-zA-Z0-9-=[\]\\;'`,./ ]$/.test(rawKey);
-    const keyMatches = key === expectedKey
-        || (normalizedCodeKey !== null
-            && (event.altKey || !isPlainAsciiKey)
-            && normalizedCodeKey === expectedKey);
+    const usePhysicalKey = isMacPlatform() && event.altKey && normalizedCodeKey !== null;
+    const keyMatches = usePhysicalKey
+        ? normalizedCodeKey === expectedKey
+        : key === expectedKey;
     return keyMatches
         && event.ctrlKey === modifiers.has("ctrl")
         && event.metaKey === modifiers.has("meta")

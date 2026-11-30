@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     WHEEL_MOUSE_TIME_CONSTANT_MS,
     WHEEL_PRECISION_TIME_CONSTANT_MS,
@@ -13,6 +13,10 @@ import {
     isTextInputTarget,
     matchesKeyboardShortcut,
 } from "../../../src/clipboard/clipboardInteractions";
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 describe("clipboard input interactions", () => {
     it("normalizes pixel, line, and page wheel deltas", () => {
@@ -84,15 +88,31 @@ describe("clipboard input interactions", () => {
             key: "Escape",
         }), "Esc")).toBe(true);
         expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
-            key: "√",
-            code: "KeyV",
-            altKey: true,
-        }), "Alt+V")).toBe(true);
-        expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
             key: "y",
             code: "KeyZ",
             ctrlKey: true,
         }), "Control+Z")).toBe(false);
+    });
+
+    it("uses physical key codes for macOS Option shortcuts", () => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+        expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
+            key: "√",
+            code: "KeyV",
+            altKey: true,
+        }), "Alt+V")).toBe(true);
+    });
+
+    it.each(["Win32", "MacIntel"])("does not turn AZERTY ù input into an apostrophe shortcut on %s", platform => {
+        vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+        expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
+            key: "ù",
+            code: "Quote",
+        }), "'")).toBe(false);
+        expect(matchesKeyboardShortcut(new KeyboardEvent("keydown", {
+            key: "'",
+            code: "Quote",
+        }), "'")).toBe(true);
     });
 
     it("recognizes text-entry targets", () => {

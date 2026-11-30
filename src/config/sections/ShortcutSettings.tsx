@@ -110,15 +110,24 @@ function normalizePlainRecordedKey(rawKey: string): string | null {
 
 function resolveRecordedKey(event: React.KeyboardEvent): string | null {
     const rawKey = event.key || "";
+    const normalizedRawKey = rawKey.toLowerCase();
     if (MODIFIER_KEYS.has(rawKey.toUpperCase()) || MODIFIER_CODES.has(event.code || "")) {
         return null;
     }
+    if (event.nativeEvent.isComposing) return null;
+    if (UNSUPPORTED_RECORDED_KEYS.has(normalizedRawKey) && normalizedRawKey !== "dead") {
+        return rawKey;
+    }
 
     const codeKey = resolveShortcutKeyFromCode(event.code);
+    const isMacOption = isMacPlatform() && event.altKey;
+    if (normalizedRawKey === "dead" && !(isMacOption && codeKey)) {
+        return rawKey;
+    }
 
     // On macOS, Option (Alt) composes characters or dead keys (e.g. Option+V -> "√",
     // Option+E -> "Dead", Option+Space -> "\u00A0"), so resolve via physical code first.
-    if (isMacPlatform() && event.altKey && codeKey) {
+    if (isMacOption && codeKey) {
         return codeKey;
     }
 
