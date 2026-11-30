@@ -69,7 +69,7 @@ describe("paste queue native window", () => {
         const tap = mainSource.split("fn paste_queue_macos_event_callback")[1]
             .split("fn run_paste_queue_interceptor")[0];
         expect(click).toMatch(/macos_foreground_app_pid\(\)[\s\S]*enqueue_paste_queue_request\([\s\S]*target_pid,/);
-        expect(tap).toMatch(/macos_foreground_app_pid\(\)[\s\S]*enqueue_paste_queue_request\([\s\S]*target_pid,/);
+        expect(tap).toMatch(/macos_foreground_app_pid\(\)[\s\S]*enqueue_paste_queue_request\([\s\S]*Some\(target_pid\),/);
     });
 
     it("rejects a changed macOS target before posting either event and pins both events to the original process", () => {
