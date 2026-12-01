@@ -632,7 +632,7 @@ function FilePreview({
 
 function linkHost(url: string): string {
     try {
-        return new URL(url).host;
+        return new URL(url).host || url;
     } catch {
         return url;
     }

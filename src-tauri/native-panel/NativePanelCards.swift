@@ -614,7 +614,7 @@ final class PanelCardView: NSView, NSDraggingSource {
     detailTitle.cell?.wraps = compactLink
     detailTitle.cell?.truncatesLastVisibleLine = compactLink
     detailTitle.maximumNumberOfLines = compactLink ? 2 : 1
-    detailTitle.lineBreakMode = .byTruncatingTail
+    detailTitle.lineBreakMode = compactLink ? .byWordWrapping : .byTruncatingTail
     detailSubtitle.usesSingleLineMode = !compactLink
     detailSubtitle.cell?.wraps = compactLink
     detailSubtitle.cell?.truncatesLastVisibleLine = compactLink
@@ -677,8 +677,10 @@ final class PanelCardView: NSView, NSDraggingSource {
       card.rich.isEmpty ? .zero : NSSize(width: 8 * scale, height: 8 * scale)
     if hasVisibleAsset {
       media.load(card.assetPath, pixels: 720) { [weak self] value in
-        guard self?.card?.hash == hash, self?.card?.assetPath == card.assetPath else { return }
-        self?.image.image = value
+        guard let self, self.card?.hash == hash, self.card?.assetPath == card.assetPath,
+          card.itemType != "Link" || self.linkAutoPreview
+        else { return }
+        self.image.image = value
       }
     } else {
       text.textStorage?.setAttributedString(attributed(card, media: media))
