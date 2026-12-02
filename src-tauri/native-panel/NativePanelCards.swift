@@ -953,8 +953,12 @@ final class PanelCardView: NSView, NSDraggingSource {
     queueKeyboardFocused = false
     shortcutHint = nil
     hoverLeft?()
+    select = nil
     hoverEntered = nil
     hoverLeft = nil
+    activate = nil
+    requestMenu = nil
+    prepareDrag = nil
     gif.stop()
     card = nil
     window?.invalidateCursorRects(for: self)

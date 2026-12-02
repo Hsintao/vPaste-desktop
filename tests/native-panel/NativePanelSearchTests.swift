@@ -544,6 +544,103 @@ final class NativePanelSearchTests: XCTestCase {
     }
   }
 
+  func testHoveringAndActingOnShiftedFirstCardAfterDeleteTargetsTheFirstCard() throws {
+    try withPanel(hashes: ["A", "B", "C"]) { controller, search, editor in
+      let window = try XCTUnwrap(search.window as? NativeHistoryPanel)
+      let content = try XCTUnwrap(window.contentView)
+      _ = controller.control(search, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      let initialCards = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "cards" })
+      reply(controller, initialCards, data: ["cards": [card("A"), card("B"), card("C")]])
+
+      controller.bridge.receive(["session": 42, "event": "history-dirty"])
+      let sync = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "history-sync" })
+      let checkpoint = try XCTUnwrap(sync["checkpoint"] as? [String: Any])
+      let viewportRevision = checkpoint["viewportRevision"] as? UInt64 ?? 0
+      reply(controller, sync, data: [
+        "token": ["viewId": "old", "revision": 2], "baseRevision": 1, "full": false,
+        "pages": [["pageIndex": 0, "hashes": ["B", "C"]]], "refs": [[String: Any]](),
+        "knownCount": 2, "hasMore": false, "anchorIndex": 0, "selectedIndex": 0, "offset": 0,
+        "viewportRevision": viewportRevision, "invalidated": [String](), "resourcesChanged": false,
+      ])
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+
+      let firstCard = try XCTUnwrap(
+        allViews(content).compactMap { $0 as? PanelCardView }.first { $0.card?.hash == "B" })
+      let secondCard = try XCTUnwrap(
+        allViews(content).compactMap { $0 as? PanelCardView }.first { $0.card?.hash == "C" })
+      XCTAssertTrue(firstCard.selected)
+      XCTAssertFalse(secondCard.selected)
+
+      let move = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .mouseMoved, location: NSPoint(x: 40, y: 40), modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+      firstCard.mouseMoved(with: move)
+      XCTAssertTrue(firstCard.selected, "Hovering the shifted first card must keep the first card selected")
+      XCTAssertFalse(secondCard.selected, "Hovering the shifted first card must not select the second card")
+
+      let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+        with: .mouseEntered, location: NSPoint(x: 40, y: 40), modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 2, trackingNumber: 1, userData: nil))
+      firstCard.mouseEntered(with: enter)
+      XCTAssertTrue(firstCard.selected)
+      XCTAssertFalse(secondCard.selected)
+
+      firstCard.activate?()
+      let paste = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "paste" })
+      XCTAssertEqual(paste["hash"] as? String, "B")
+      reply(controller, paste, data: [:])
+
+      firstCard.prepareDrag? { _ in }
+      let drag = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "drag" })
+      XCTAssertEqual(drag["hash"] as? String, "B")
+      firstCard.dragEnded?()
+    }
+  }
+
+  func testHoveringAndActivatingShiftedCardAfterHeadInsertTargetsItsNewIndex() throws {
+    try withPanel(hashes: ["A", "B"]) { controller, search, editor in
+      let window = try XCTUnwrap(search.window as? NativeHistoryPanel)
+      let content = try XCTUnwrap(window.contentView)
+      _ = controller.control(search, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      let initialCards = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "cards" })
+      reply(controller, initialCards, data: ["cards": [card("A"), card("B")]])
+
+      controller.bridge.receive(["session": 42, "event": "history-dirty"])
+      let sync = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "history-sync" })
+      let checkpoint = try XCTUnwrap(sync["checkpoint"] as? [String: Any])
+      let viewportRevision = checkpoint["viewportRevision"] as? UInt64 ?? 0
+      reply(controller, sync, data: [
+        "token": ["viewId": "old", "revision": 2], "baseRevision": 1, "full": false,
+        "pages": [["pageIndex": 0, "hashes": ["NEW", "A", "B"]]], "refs": [ref("NEW")],
+        "knownCount": 3, "hasMore": false, "anchorIndex": 0, "selectedIndex": 0, "offset": 0,
+        "viewportRevision": viewportRevision, "invalidated": ["NEW"], "resourcesChanged": false,
+      ])
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+      let insertedCards = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "cards" })
+      reply(controller, insertedCards, data: ["cards": [card("NEW")]])
+
+      let newCard = try XCTUnwrap(
+        allViews(content).compactMap { $0 as? PanelCardView }.first { $0.card?.hash == "NEW" })
+      let shiftedCard = try XCTUnwrap(
+        allViews(content).compactMap { $0 as? PanelCardView }.first { $0.card?.hash == "A" })
+      XCTAssertTrue(newCard.selected)
+      XCTAssertFalse(shiftedCard.selected)
+
+      let move = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .mouseMoved, location: NSPoint(x: 40, y: 40), modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+      shiftedCard.mouseMoved(with: move)
+      XCTAssertTrue(shiftedCard.selected, "Hovering a card shifted right by head insertion must select that card")
+      XCTAssertFalse(newCard.selected, "Hovering the shifted second card must not select the first card")
+
+      shiftedCard.activate?()
+      let paste = try XCTUnwrap(searchRequests.last { $0["op"] as? String == "paste" })
+      XCTAssertEqual(paste["hash"] as? String, "A")
+    }
+  }
+
   private var actions: [[String: Any]] {
     searchRequests.filter { ["paste", "delete"].contains($0["op"] as? String ?? "") }
   }

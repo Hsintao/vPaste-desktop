@@ -680,6 +680,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       guard let view = (list.item(at: path) as? PanelCardItem)?.cardView else { continue }
       view.queueSelectionMode = pasteQueue.active
       view.queueKeyboardFocused = path.item == focus
+      view.shortcutHint = quickInputHintsVisible && path.item < 9 ? "\(path.item + 1)" : nil
       view.selected = pasteQueue.active
         ? ref(path.item).map { pasteQueue.selectedHashes.contains($0.hash) } ?? false
         : path.item == selected
@@ -1301,7 +1302,7 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     }
     for path in list.indexPathsForVisibleItems() {
       if let item = list.item(at: path) as? PanelCardItem,
-        let shown = item.cardView.card?.hash, shown != ref(path.item)?.hash
+        item.cardView.card?.hash != ref(path.item)?.hash
       {
         configure(item, index: path.item)
       }
@@ -1400,6 +1401,9 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     scheduleViewport()
     return item
   }
+  private func currentIndex(for item: PanelCardItem) -> Int? {
+    list.indexPath(for: item)?.item
+  }
   private func configure(_ item: PanelCardItem, index: Int) {
     let entry = ref(index)
     let card = entry.flatMap { cards[$0.hash] }
@@ -1418,27 +1422,38 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       view.playFilterEntry(sequence: filterEntrySequence, hash: hash, index: index)
     }
     view.singleClick = config.mousePasteMode == "single"
-    view.select = { [weak self] in self?.select(index, scroll: false) }
+    view.select = { [weak self, weak item] in
+      guard let self, let item, let currentIndex = self.currentIndex(for: item) else { return }
+      self.select(currentIndex, scroll: false)
+    }
     let previewItem = entry.map { PanelPreviewItem(hash: $0.hash, itemType: $0.itemType) }
-    view.hoverEntered = { [weak self] in
-      guard let self, let previewItem, !self.pasteQueue.active, !self.dragging, !self.busyAction,
+    view.hoverEntered = { [weak self, weak item] in
+      guard let self, let item, let previewItem,
+        let currentIndex = self.currentIndex(for: item),
+        self.ref(currentIndex)?.hash == previewItem.hash,
+        !self.pasteQueue.active, !self.dragging, !self.busyAction,
         self.window.attachedSheet == nil else { return }
-      self.select(index, scroll: false)
+      self.select(currentIndex, scroll: false)
       self.previews.enter(previewItem)
     }
     view.hoverLeft = { [weak self] in
       if let previewItem { self?.previews.leave(previewItem) }
     }
-    view.activate = { [weak self] in
-      guard let self, let entry, self.ref(index)?.hash == entry.hash else { return }
-      self.action("paste", at: index)
+    view.activate = { [weak self, weak item] in
+      guard let self, let item, let currentIndex = self.currentIndex(for: item),
+        let entry, self.ref(currentIndex)?.hash == entry.hash else { return }
+      self.action("paste", at: currentIndex)
     }
-    view.requestMenu = { [weak self] point in
-      guard let self, let entry, self.ref(index)?.hash == entry.hash else { return }
-      self.openContextMenu(at: index, point: point)
+    view.requestMenu = { [weak self, weak item] point in
+      guard let self, let item, let currentIndex = self.currentIndex(for: item),
+        let entry, self.ref(currentIndex)?.hash == entry.hash else { return }
+      self.openContextMenu(at: currentIndex, point: point)
     }
-    view.prepareDrag = { [weak self] completion in
-      guard let self, !self.pasteQueue.active, let hash = self.ref(index)?.hash else { return }
+    view.prepareDrag = { [weak self, weak item] completion in
+      guard let self, !self.pasteQueue.active, let item,
+        let currentIndex = self.currentIndex(for: item),
+        let entry, self.ref(currentIndex)?.hash == entry.hash else { return }
+      let hash = entry.hash
       self.dragging = true
       self.heldHash = hash
       self.bridge.send("drag", ["hash": hash]) { [weak self] result in
