@@ -8,6 +8,7 @@ import FileUploadIcon from "@mui/icons-material/FileUploadOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import { error } from "@tauri-apps/plugin-log";
 import { displayAppSource, type AppSourceOption } from "../../clipboard/appSource";
+import { isMacPlatform } from "../../shortcutDisplay";
 import type { HistoryArchiveInfo, HistoryArchiveProgressPayload, SettingsBlockingOperation, SettingsSectionProps, StorageCleanupInfo, StoragePaths, TFunction } from "../settingsTypes";
 import { classes } from "../../ui/classNames";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -22,10 +23,15 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
     const [cleanupInfo, setCleanupInfo] = React.useState<StorageCleanupInfo | null>(null);
     const [storageSummary, setStorageSummary] = React.useState<StorageCleanupInfo | null>(null);
     const [recentAppSources, setRecentAppSources] = React.useState<AppSourceOption[]>([]);
+    const [runningAppSources, setRunningAppSources] = React.useState<AppSourceOption[]>([]);
+    const [chosenAppSources, setChosenAppSources] = React.useState<AppSourceOption[]>([]);
+    const [choosingApp, setChoosingApp] = React.useState(false);
+    const [privacyAppsError, setPrivacyAppsError] = React.useState<string | null>(null);
     const [privacyAppsDraft, setPrivacyAppsDraft] = React.useState<string[]>(Array.isArray(config.ignored_app_sources) ? config.ignored_app_sources : []);
     const [privacyAppsSaving, setPrivacyAppsSaving] = React.useState(false);
     const [privacyAppsLoading, setPrivacyAppsLoading] = React.useState(false);
     const [privacyManagerOpen, setPrivacyManagerOpen] = React.useState(false);
+    const choosingAppRef = React.useRef(false);
     const [cleanupMenuAnchor, setCleanupMenuAnchor] = React.useState<HTMLElement | null>(null);
     const [cleanupConfirmOpen, setCleanupConfirmOpen] = React.useState(false);
     const [cleanupWorking, setCleanupWorking] = React.useState(false);
@@ -55,10 +61,14 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
     const loadRecentAppSources = React.useCallback(async () => {
         setPrivacyAppsLoading(true);
         try {
-            const sources = await bridge.invoke<AppSourceOption[]>('list_recent_app_source_options', { days: 30 });
-            setRecentAppSources(sources);
-        } catch (e) {
-            error(`Failed to load recent app sources: ${e}`);
+            await Promise.all([
+                bridge.invoke<AppSourceOption[]>('list_recent_app_source_options', { days: 30 })
+                    .then(setRecentAppSources)
+                    .catch(e => error(`Failed to load recent app sources: ${e}`)),
+                isMacPlatform() && bridge.invoke<AppSourceOption[]>('list_running_app_source_options')
+                    .then(setRunningAppSources)
+                    .catch(e => error(`Failed to load running apps: ${e}`)),
+            ]);
         } finally {
             setPrivacyAppsLoading(false);
         }
@@ -237,31 +247,79 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
     };
 
     const ignoredAppSources = privacyAppsDraft;
-    const recentAppSourceMap = new Map(recentAppSources.map(option => [option.source, option]));
-    const handlePrivacyAppChange = async (source: string, enabled: boolean) => {
-        if (!source || privacyAppsSaving) return;
+    // Running apps come first; a later duplicate only fills in a missing icon.
+    const appSourceMap = new Map<string, AppSourceOption>();
+    for (const option of [...runningAppSources, ...recentAppSources, ...chosenAppSources]) {
+        const known = appSourceMap.get(option.source);
+        if (!known || (!known.icon_path && option.icon_path)) appSourceMap.set(option.source, option);
+    }
+    const handlePrivacyAppChange = async (source: string, enabled: boolean): Promise<boolean> => {
+        if (!source || privacyAppsSaving) return false;
         const previous = privacyAppsDraft;
-        const next = enabled ? [...previous, source] : previous.filter(item => item !== source);
-        if (next.length === previous.length) return;
+        const next = previous.filter(item => item !== source);
+        if (enabled) next.push(source);
+        if (next.length === previous.length) {
+            setPrivacyAppsError(null);
+            return true;
+        }
+        setPrivacyAppsError(null);
         setPrivacyAppsDraft(next);
         setPrivacyAppsSaving(true);
         try {
             await onSave({ ...config, ignored_app_sources: next });
-        } catch {
+            return true;
+        } catch (e) {
+            error(`Failed to update ignored app sources: ${e}`);
             setPrivacyAppsDraft(previous);
+            setPrivacyAppsError(t("clipboard.actionFailed", { error: e instanceof Error ? e.message : String(e) }));
+            return false;
         } finally {
             setPrivacyAppsSaving(false);
         }
     };
 
+    // Settings can change while the file dialog is open, so apply the choice to the latest ones.
+    const applyPrivacyAppChange = React.useRef(handlePrivacyAppChange);
+    applyPrivacyAppChange.current = handlePrivacyAppChange;
+    const handleChooseApp = async () => {
+        if (choosingAppRef.current || privacyAppsLoading || privacyAppsSaving) return;
+        choosingAppRef.current = true;
+        setChoosingApp(true);
+        setPrivacyAppsError(null);
+        try {
+            const path = await bridge.open({
+                multiple: false,
+                defaultPath: "/Applications",
+                filters: [{ name: t("settings.privacyApps.chooseFileType"), extensions: ["app"] }],
+            });
+            if (typeof path !== "string" || !path) return;
+            const option = await bridge.invoke<AppSourceOption | null>('app_source_option_for_file', { path });
+            if (!option) {
+                setPrivacyAppsError(t("settings.privacyApps.chooseFailed"));
+                return;
+            }
+            const saved = await applyPrivacyAppChange.current(option.source, true);
+            if (saved) {
+                setChosenAppSources(previous => [...previous.filter(item => item.source !== option.source), option]);
+            }
+        } catch (e) {
+            error(`Failed to choose an app to ignore: ${e}`);
+            setPrivacyAppsError(t("settings.privacyApps.chooseFailed"));
+        } finally {
+            choosingAppRef.current = false;
+            setChoosingApp(false);
+        }
+    };
+
     const handleOpenPrivacyManager = () => {
+        setPrivacyAppsError(null);
         setPrivacyManagerOpen(true);
         void loadRecentAppSources();
     };
 
     const managedPrivacyApps: AppSourceOption[] = [
-        ...ignoredAppSources.map(source => recentAppSourceMap.get(source) || { source }),
-        ...recentAppSources.filter(option => !ignoredAppSources.includes(option.source)),
+        ...ignoredAppSources.map(source => appSourceMap.get(source) || { source }),
+        ...Array.from(appSourceMap.values()).filter(option => !ignoredAppSources.includes(option.source)),
     ];
 
     const cleanupRangeLabel = cleanupDays
@@ -289,6 +347,54 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
                     {t("settings.section.dataSecurity")}
                 </Typography>
                 <List>
+                    <ListItem>
+                        <div className={styles["data-toggle-row"]}>
+                            <ListItemText
+                                primary={t("settings.sensitiveContentProtection")}
+                                secondary={t("settings.sensitiveContentProtection.desc")}
+                                primaryTypographyProps={{ id: "settings-sensitive-protection-label" }}
+                                secondaryTypographyProps={{ id: "settings-sensitive-protection-description" }}
+                            />
+                            <Switch
+                                checked={config.sensitive_content_protection}
+                                onChange={event => {
+                                    void onSave({ ...config, sensitive_content_protection: event.target.checked })
+                                        .catch(e => error(`Failed to change sensitive content protection setting: ${e}`));
+                                }}
+                                inputProps={{
+                                    "aria-labelledby": "settings-sensitive-protection-label",
+                                    "aria-describedby": "settings-sensitive-protection-description",
+                                }}
+                            />
+                        </div>
+                    </ListItem>
+                    <Divider component="li" />
+                    {isMacPlatform() && (
+                        <>
+                            <ListItem>
+                                <div className={styles["data-toggle-row"]}>
+                                    <ListItemText
+                                        primary={t("settings.hideInScreenCapture")}
+                                        secondary={t("settings.hideInScreenCapture.desc")}
+                                        primaryTypographyProps={{ id: "settings-hide-in-screen-capture-label" }}
+                                        secondaryTypographyProps={{ id: "settings-hide-in-screen-capture-description" }}
+                                    />
+                                    <Switch
+                                        checked={config.hide_in_screen_capture}
+                                        onChange={event => {
+                                            void onSave({ ...config, hide_in_screen_capture: event.target.checked })
+                                                .catch(e => error(`Failed to change screen capture setting: ${e}`));
+                                        }}
+                                        inputProps={{
+                                            "aria-labelledby": "settings-hide-in-screen-capture-label",
+                                            "aria-describedby": "settings-hide-in-screen-capture-description",
+                                        }}
+                                    />
+                                </div>
+                            </ListItem>
+                            <Divider component="li" />
+                        </>
+                    )}
                     <ListItem sx={{ alignItems: 'flex-start' }}>
                         <Stack spacing={3} sx={{ width: '100%' }}>
                             <div className={styles["privacy-app-heading"]}>
@@ -318,7 +424,7 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
                                         <List component="div" role="list" dense disablePadding className={styles["privacy-app-list"]}>
                                             <AnimatePresence mode="sync" initial={false}>
                                                 {ignoredAppSources.map(source => {
-                                                    const option = recentAppSourceMap.get(source);
+                                                    const option = appSourceMap.get(source);
                                                     return (
                                                         <m.div
                                                             key={source}
@@ -559,12 +665,22 @@ export default function DataSettings({ bridge, config, storagePaths, t, onSave, 
                         </AnimatePresence>
                         {!privacyAppsLoading && managedPrivacyApps.length > 0 && (
                             <Typography variant="body2" color="text.secondary">
-                                {t("settings.privacyApps.help")}
+                                {t(isMacPlatform() ? "settings.privacyApps.helpMac" : "settings.privacyApps.help")}
+                            </Typography>
+                        )}
+                        {privacyAppsError && (
+                            <Typography variant="body2" color="error" role="alert">
+                                {privacyAppsError}
                             </Typography>
                         )}
                     </Stack>
                 </DialogContent>
                 <DialogActions>
+                    {isMacPlatform() && (
+                        <Button onClick={() => void handleChooseApp()} disabled={privacyAppsLoading || privacyAppsSaving || choosingApp}>
+                            {t("settings.privacyApps.choose")}
+                        </Button>
+                    )}
                     <Button onClick={() => setPrivacyManagerOpen(false)}>{t("common.close")}</Button>
                 </DialogActions>
             </Dialog>
