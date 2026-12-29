@@ -5,6 +5,17 @@
   "viewBox": 24,
   "icons": [
     {
+      "id": "Copy",
+      "slot": "list",
+      "source": "vPaste overlapping sheets (MIT)",
+      "accentRole": "action-accent",
+      "opticalScale": 1,
+      "offsetX": 0,
+      "offsetY": 0,
+      "base": "M9 2H18Q21 2 21 5V15Q21 18 18 18H17V16.5H18Q19.5 16.5 19.5 15V5Q19.5 3.5 18 3.5H9Q7.5 3.5 7.5 5V6H6V5Q6 2 9 2Z",
+      "accent": "M6 7H13Q16 7 16 10V19Q16 22 13 22H6Q3 22 3 19V10Q3 7 6 7Z"
+    },
+    {
       "id": "Paste",
       "slot": "shortcut",
       "source": "Fluent Clipboard + Arrow (24 Regular, MIT)",

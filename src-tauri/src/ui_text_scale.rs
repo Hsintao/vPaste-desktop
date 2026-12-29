@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn combined_panel_and_text_scaling_stays_bounded_on_a_small_screen() {
         assert_eq!(clipboard_height(0.8, 2.0, 400.0), 400.0);
-        assert_eq!(clipboard_height(0.8, 1.25, 1200.0), 302.0);
+        assert_eq!(clipboard_height(0.8, 1.25, 1200.0), 324.0);
     }
 
     #[test]

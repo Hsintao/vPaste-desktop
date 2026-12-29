@@ -3,6 +3,7 @@ import type { ThemeMode } from "../theme";
 import type { SettingsBridge } from "./SettingsBridge";
 import { isPanelSize, type PanelSizePreference } from "./panelSizePreview";
 import { normalizeWinuiPanelTransparency } from "./panelTransparencyPreview";
+import { clampPanelOpacity, DEFAULT_PANEL_OPACITY } from "./panelOpacityPreview";
 import {
     DEFAULT_MAIN_SHORTCUT,
     DEFAULT_PASTE_AS_TEXT_SHORTCUT,
@@ -41,6 +42,7 @@ export interface ConfigData {
     mouse_paste_mode: "single" | "double";
     clipboard_panel_size: PanelSizePreference;
     winui_panel_transparency: number | null;
+    clipboard_panel_opacity: number;
     hover_preview_enabled: boolean;
     sensitive_content_protection: boolean;
     hide_in_screen_capture: boolean;
@@ -72,6 +74,7 @@ export interface SettingsSaveInfo {
 export interface ShortcutRegistrationInfo {
     registered: boolean;
     conflict: boolean;
+    requires_accessibility?: boolean;
 }
 
 export interface HistoryArchiveInfo {
@@ -137,6 +140,7 @@ export const DEFAULT_CONFIG: ConfigData = {
     mouse_paste_mode: "single",
     clipboard_panel_size: null,
     winui_panel_transparency: null,
+    clipboard_panel_opacity: DEFAULT_PANEL_OPACITY,
     hover_preview_enabled: false,
     sensitive_content_protection: true,
     hide_in_screen_capture: false,
@@ -169,6 +173,7 @@ export function parseSettingsConfig(raw: string): ConfigData {
         ocr_upgrade_hint_dismissed: parsed.ocr_upgrade_hint_dismissed === true,
         clipboard_panel_size: isPanelSize(parsed.clipboard_panel_size) ? parsed.clipboard_panel_size : null,
         winui_panel_transparency: normalizeWinuiPanelTransparency(parsed.winui_panel_transparency),
+        clipboard_panel_opacity: clampPanelOpacity(parsed.clipboard_panel_opacity),
         shortcut_keys: {
             ...DEFAULT_CONFIG.shortcut_keys,
             ...shortcutKeys,

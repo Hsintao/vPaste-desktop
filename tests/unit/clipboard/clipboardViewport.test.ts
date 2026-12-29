@@ -4,7 +4,7 @@ import { clipboardViewport, clipboardSpacerWidth, clipboardIndexScrollLeft, clip
 describe("clipboard viewport geometry", () => {
     it("bounds mounted cards independently of 500 loaded records", () => {
         for (const scrollLeft of [0, 2000, 50000, 116200]) {
-            const range = clipboardViewport({ count: 500, scrollLeft, viewportWidth: 1944, gridLeft: 24, cardWidth: 220, gap: 16 });
+            const range = clipboardViewport({ count: 500, scrollLeft, viewportWidth: 1944, gridLeft: 10, cardWidth: 260, gap: 10 });
             expect(range.end - range.start).toBeLessThanOrEqual(range.visibleEnd - range.visibleStart + 4);
             expect(range.start).toBeGreaterThanOrEqual(0);
             expect(range.end).toBeLessThanOrEqual(500);
@@ -22,15 +22,15 @@ describe("clipboard viewport geometry", () => {
     });
 
     it("keeps exactly the same flex width when a run becomes a spacer", () => {
-        expect(clipboardSpacerWidth(100, 220, 16) + 16 + clipboardSpacerWidth(400, 220, 16))
-            .toBe(clipboardSpacerWidth(500, 220, 16));
-        expect(clipboardSpacerWidth(0, 220, 16)).toBe(0);
+        expect(clipboardSpacerWidth(100, 260, 10) + 10 + clipboardSpacerWidth(400, 260, 10))
+            .toBe(clipboardSpacerWidth(500, 260, 10));
+        expect(clipboardSpacerWidth(0, 260, 10)).toBe(0);
     });
 
-    it("navigates to logical offscreen indices with the existing 24px edge inset", () => {
-        expect(clipboardIndexScrollLeft(400, { scrollLeft: 0, viewportWidth: 1944, gridLeft: 24, cardWidth: 220, gap: 16 }))
-            .toBe(400 * 236 + 24 + 220 + 24 - 1944);
-        expect(clipboardIndexScrollLeft(0, { scrollLeft: 80000, viewportWidth: 1944, gridLeft: 24, cardWidth: 220, gap: 16 }))
+    it("navigates to logical offscreen indices with the existing 10px edge inset", () => {
+        expect(clipboardIndexScrollLeft(400, { scrollLeft: 0, viewportWidth: 1944, gridLeft: 10, cardWidth: 260, gap: 10 }))
+            .toBe(400 * 270 + 10 + 260 + 10 - 1944);
+        expect(clipboardIndexScrollLeft(0, { scrollLeft: 80000, viewportWidth: 1944, gridLeft: 10, cardWidth: 260, gap: 10 }))
             .toBe(0);
     });
 

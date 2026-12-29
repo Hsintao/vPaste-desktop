@@ -167,7 +167,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     )?;
     if has_tables {
         validate_schema(conn)?;
-        ensure_clipboard_pin_columns(conn)?;
+        ensure_clipboard_metadata_columns(conn)?;
         ensure_clipboard_query_indexes(conn)?;
         crate::image_ocr::init_schema(conn)?;
         super::source_metadata::init_schema(conn)?;
@@ -199,7 +199,8 @@ create table if not exists clipboard
     icon            text,
     label           integer default 0 not null,
     pinned          integer default 0 not null,
-    pinned_at       integer default 0 not null
+    pinned_at       integer default 0 not null,
+    note            text default '' not null
 )
     strict;
 
@@ -277,12 +278,15 @@ create unique index if not exists hash on clipboard(hash);
     transaction.commit()
 }
 
-// 为已有历史数据库幂等补充置顶字段，不破坏老数据库与旧备份包兼容。
-fn ensure_clipboard_pin_columns(conn: &Connection) -> Result<()> {
+// 为已有历史数据库幂等补充置顶和备注字段，不破坏老数据库与旧备份包兼容。
+fn ensure_clipboard_metadata_columns(conn: &Connection) -> Result<()> {
     let mut statement = conn.prepare("PRAGMA table_info(clipboard)")?;
     let columns = statement
         .query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<Vec<_>>>()?;
+    if !columns.iter().any(|column| column == "note") {
+        conn.execute_batch("ALTER TABLE clipboard ADD COLUMN note TEXT NOT NULL DEFAULT ''")?;
+    }
     if !columns.iter().any(|column| column == "pinned") {
         conn.execute(
             "ALTER TABLE clipboard ADD COLUMN pinned integer default 0 not null",
@@ -488,6 +492,44 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap()
+    }
+
+    #[test]
+    fn favorite_note_column_migrates_legacy_history_without_losing_records() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("legacy.sqlite");
+        let connection = Connection::open(&path).unwrap();
+        init_schema(&connection).unwrap();
+        connection
+            .execute_batch(
+                "ALTER TABLE clipboard DROP COLUMN note;
+                 INSERT INTO clipboard(hash,time,content,label) VALUES('kept',1,'body',1);",
+            )
+            .unwrap();
+        init_schema(&connection).unwrap();
+        init_schema(&connection).unwrap();
+        let saved: (String, i64, String) = connection
+            .query_row(
+                "SELECT content,label,note FROM clipboard WHERE hash='kept'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, ("body".into(), 1, String::new()));
+        connection
+            .execute("UPDATE clipboard SET note='收藏备注' WHERE hash='kept'", [])
+            .unwrap();
+        drop(connection);
+        let reopened = Connection::open(&path).unwrap();
+        init_schema(&reopened).unwrap();
+        let saved: (String, i64, String) = reopened
+            .query_row(
+                "SELECT content,label,note FROM clipboard WHERE hash='kept'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, ("body".into(), 1, "收藏备注".into()));
     }
 
     #[test]

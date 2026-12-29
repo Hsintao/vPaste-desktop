@@ -1,3 +1,6 @@
+export const defaultCardLayout = { gridLeft: 10, cardWidth: 260, gap: 10 } as const;
+export const cardStride = defaultCardLayout.cardWidth + defaultCardLayout.gap;
+
 export type ClipboardGeometry = {
     scrollLeft: number;
     viewportWidth: number;
@@ -34,9 +37,10 @@ export function clipboardResidentIndices(
 
 export function clipboardIndexScrollLeft(index: number, geometry: ClipboardGeometry) {
     const { scrollLeft, viewportWidth, gridLeft, cardWidth, gap } = geometry;
+    const edge = Math.max(0, gridLeft);
     const left = gridLeft + index * (cardWidth + gap);
-    if (left - 24 < scrollLeft) return Math.max(0, left - 24);
-    if (left + cardWidth + 24 > scrollLeft + viewportWidth) return left + cardWidth + 24 - viewportWidth;
+    if (left - edge < scrollLeft) return Math.max(0, left - edge);
+    if (left + cardWidth + edge > scrollLeft + viewportWidth) return left + cardWidth + edge - viewportWidth;
     return scrollLeft;
 }
 

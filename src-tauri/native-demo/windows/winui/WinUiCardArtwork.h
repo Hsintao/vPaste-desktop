@@ -39,6 +39,14 @@ struct DualLayerGlyph {
     double offsetY = 0.0;
 };
 
+// vPaste overlapping sheets (MIT) [list, accentRole=action-accent]
+inline constexpr DualLayerGlyph Copy{
+    L"M9 2H18Q21 2 21 5V15Q21 18 18 18H17V16.5H18Q19.5 16.5 19.5 15V5Q19.5 3.5 18 3.5H9Q7.5 3.5 7.5 5V6H6V5Q6 "
+    L"2 9 2Z",
+    L"M6 7H13Q16 7 16 10V19Q16 22 13 22H6Q3 22 3 19V10Q3 7 6 7Z",
+    1.0, 0.0, 0.0,
+};
+
 // Fluent Clipboard + Arrow (24 Regular, MIT) [shortcut, accentRole=action-accent]
 inline constexpr DualLayerGlyph Paste{
     L"M8.37889 5.5H6.25C5.83579 5.5 5.5 5.83579 5.5 6.25V19.75C5.5 20.1642 5.83579 20.5 6.25 20.5H17.75C18.164"

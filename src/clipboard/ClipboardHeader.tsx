@@ -21,6 +21,8 @@ import { classes } from "../ui/classNames";
 import { ToolbarIconButton } from "../ui/ToolbarIconButton";
 import { AnimatePresence, m, motionSprings, useMotionPreset } from "../ui/motion";
 import { type DynamicTabEntry } from "./customTabs";
+import { resolveTutorialTabPresentation } from "./clipboardTutorial";
+import { TutorialFilterIcon } from "./tutorialFilterIcons";
 import { type TutorialPlatform } from "./TutorialOverlay";
 
 type TFunction = (key: string, params?: Record<string, string | number>) => string;
@@ -152,7 +154,9 @@ export function ClipboardTabBar({
             )}
             <div ref={tabBarRef} className={classes(styles, "header-tabs-scroll")}>
                 {dynamicTabs.map(entry => {
-                    const label = entry.kind === "filter" ? entry.tab.name : entry.tag.name;
+                    const presentation = entry.kind === "filter"
+                        ? resolveTutorialTabPresentation(entry.tab.id, entry.tab.name)
+                        : { label: entry.tag.name, filterId: null };
                     return (
                         <ButtonBase
                             key={entry.id}
@@ -180,7 +184,13 @@ export function ClipboardTabBar({
                             }}
                         >
                             {activeIndicator(activeTab === entry.id)}
-                            <span className={classes(styles, "tab-label")}>{label}</span>
+                            {presentation.filterId && (
+                                <TutorialFilterIcon
+                                    filterId={presentation.filterId}
+                                    className={classes(styles, `tab-icon tab-icon-${presentation.filterId}`)}
+                                />
+                            )}
+                            <span className={classes(styles, "tab-label")}>{presentation.label}</span>
                         </ButtonBase>
                     );
                 })}

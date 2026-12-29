@@ -425,6 +425,7 @@ fn basic_item(
         label: 0,
         pinned: false,
         pinned_at: 0,
+        note: String::new(),
         tags: Vec::new(),
     }
 }

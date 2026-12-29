@@ -372,7 +372,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     #endif
     let liquidGlass = PanelToolbarMaterial.liquidGlass && !compatibilityMaterial
     queueBar = PanelPasteQueueBar(scale: config.scale, liquidGlass: liquidGlass)
-    backdrop = PanelBackdrop(scale: config.scale, onboarding: config.onboarding != nil, liquidGlass: liquidGlass)
+    backdrop = PanelBackdrop(scale: config.scale, onboarding: config.onboarding != nil,
+      liquidGlass: liquidGlass, backgroundOpacity: config.resolvedBackgroundOpacity)
     bridge = PanelBridge(callbacks, session: config.session)
     let screen =
       NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
@@ -910,6 +911,10 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     else { focus() }
     return true
   }
+  func setBackgroundOpacity(_ opacity: Double) {
+    guard !closed else { return }
+    backdrop.setBackgroundOpacity(opacity)
+  }
   private func animate(show: Bool, completion: @escaping () -> Void) {
     transition &+= 1
     let id = transition
@@ -953,7 +958,6 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     pointerRemovalState = nil
     closeTabEditor()
     toolbar.cancelInteraction()
-    for view in renderedViews.allObjects { view.stopHoverScroll() }
     if animated {
       guard !hiding else { return }
       hiding = true
@@ -1050,7 +1054,6 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     showQuickHints(false)
     for view in renderedViews.allObjects {
       view.clearQueueHover()
-      view.stopHoverScroll()
     }
     pointerRemovalState = nil
     removalPendingUndo = false
@@ -2511,6 +2514,64 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     }
   }
 
+  private func editRecordNote(_ card: PanelCard) {
+    let hash = card.hash
+    guard card.favorite, !busyAction, hasCurrentResults, window.attachedSheet == nil else { return }
+    let existing = card.note.trimmingCharacters(in: .whitespacesAndNewlines)
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    alert.messageText = existing.isEmpty
+      ? PanelLanguage.text("Add Note")
+      : PanelLanguage.text("Edit Note")
+    alert.informativeText = PanelLanguage.text("Note text is shown in the card's color bar. Leave blank to clear.")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 268, height: 26))
+    field.stringValue = card.note
+    field.placeholderString = PanelLanguage.text("Enter note text to display in the color bar")
+    field.usesSingleLineMode = true
+    field.cell?.isScrollable = true
+    field.cell?.wraps = false
+    field.formatter = PanelNoteLengthFormatter(maxLength: 120)
+    alert.accessoryView = field
+    alert.addButton(withTitle: PanelLanguage.text("Save")).keyEquivalent = "\r"
+    alert.addButton(withTitle: PanelLanguage.text("Cancel")).keyEquivalent = "\u{1b}"
+    if !existing.isEmpty {
+      let clear = alert.addButton(withTitle: PanelLanguage.text("Clear Note"))
+      clear.hasDestructiveAction = true
+      clear.keyEquivalent = ""
+    }
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, !self.closed, !self.hiding else { return }
+      guard self.hasCurrentResults, self.containsRecord(hash) else {
+        self.synchronizeHistoryIfNeeded()
+        self.focus()
+        return
+      }
+      if response == .alertFirstButtonReturn {
+        let nextNote = field.stringValue
+        let cleared = nextNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        self.menuRun(
+          "set-note", ["hash": hash, "note": nextNote],
+          success: cleared
+            ? PanelLanguage.text("Note cleared")
+            : PanelLanguage.text("Note saved"),
+          completed: { [weak self] in self?.focus() })
+      } else if response == .alertThirdButtonReturn {
+        self.menuRun(
+          "set-note", ["hash": hash, "note": ""],
+          success: PanelLanguage.text("Note cleared"),
+          completed: { [weak self] in self?.focus() })
+      } else {
+        self.synchronizeHistoryIfNeeded()
+        self.focus()
+      }
+    }
+    DispatchQueue.main.async {
+      alert.window.makeFirstResponder(field)
+      field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+    }
+  }
+
   // MARK: Card context menu
 
   private var menuTags: PanelMenuTags = .loading
@@ -2753,6 +2814,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
     switch menuAction {
     case .copyAndPaste:
       if !pasteQueue.active { perform("paste", hash: hash) }
+    case .copy:
+      if !pasteQueue.active { perform("copy", hash: hash) }
     case .preview: previews.open(PanelPreviewItem(hash: hash, itemType: card.itemType))
     case .editText: menuRun("edit", ["hash": hash], success: nil, reload: false)
     case .viewImageText: menuRun("ocr", ["hash": hash], success: nil, reload: false)
@@ -2760,6 +2823,8 @@ final class NativePanelController: NSObject, NSWindowDelegate, NSSearchFieldDele
       applyPinChange(hash: hash, pinned: pinned)
     case .favorite(let favorite):
       menuRun("favorite", ["hash": hash, "favorite": favorite], success: nil)
+    case .editNote:
+      editRecordNote(card)
     case .pastePlainText:
       if !pasteQueue.active { perform("paste-plain", hash: hash) }
     case .delete: deleteRecord(hash, fromPointer: fromPointer)
@@ -2898,6 +2963,10 @@ public func vpasteNativePanelClose(_ animated: Bool) {
 @_cdecl("vpaste_native_panel_activate")
 public func vpasteNativePanelActivate(_ toggle: Bool) -> Bool {
   MainActor.assumeIsolated { panelController?.activate(toggle: toggle) ?? false }
+}
+@_cdecl("vpaste_native_panel_set_background_opacity")
+public func vpasteNativePanelSetBackgroundOpacity(_ opacity: Double) {
+  MainActor.assumeIsolated { panelController?.setBackgroundOpacity(opacity) }
 }
 @_cdecl("vpaste_native_panel_order_queue")
 public func vpasteNativePanelOrderQueue(

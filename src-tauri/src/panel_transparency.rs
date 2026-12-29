@@ -339,6 +339,7 @@ pub async fn begin_winui_panel_transparency_preview(
         }
         // Coordinate shared preview ownership cleanly when switching from height slider.
         crate::panel_size::cancel(&app);
+        crate::panel_opacity::cancel(&app);
         let result = {
             let _transition = crate::CLIPBOARD_WINDOW_TRANSITION_LOCK
                 .lock()

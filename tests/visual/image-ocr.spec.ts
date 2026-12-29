@@ -89,6 +89,9 @@ for (const reduced of [false, true]) {
         await expect(text).toHaveValue(/invoice 2048/);
         await expect(text).toBeEditable();
         await expect(dialog.getByRole("heading")).toHaveCount(0);
+        await expect(dialog.getByRole("button")).toHaveCount(5);
+        await expect(dialog.getByRole("button", { name: reduced ? "Use PP-OCRv5" : "改用 PP-OCRv5" })).toBeVisible();
+        await dialog.getByRole("button", { name: reduced ? "Dismiss tip" : "关闭提示" }).click();
         await expect(dialog.getByRole("button")).toHaveCount(3);
         const retry = dialog.getByRole("button", { name: reduced ? "Recognize again" : "重新识别" });
         await expect(retry).toBeInViewport();
@@ -107,7 +110,11 @@ for (const reduced of [false, true]) {
             expect(copyBox.y).toBeGreaterThan(retryBox.y + retryBox.height);
         }
         const extraRow = reduced ? copyBox.y - retryBox.y : 0;
-        expect(fieldBox.height).toBeGreaterThan((reduced ? 360 : 560) * 0.4 - extraRow);
+        const badge = dialog.getByTestId("ocr-engine-badge");
+        await expect(badge).toBeVisible();
+        const engineBox = (await badge.boundingBox())!;
+        expect(engineBox.y + engineBox.height).toBeLessThan(fieldBox.y);
+        expect(fieldBox.height + engineBox.height).toBeGreaterThan((reduced ? 360 : 560) * 0.4 - extraRow);
         const imageBox = (await image.boundingBox())!;
         expect(imageBox.x + imageBox.width).toBeLessThan(fieldBox.x);
         expect(imageBox.width / imageBox.height).toBeCloseTo(900 / 650, 1);

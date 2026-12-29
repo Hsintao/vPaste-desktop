@@ -36,6 +36,7 @@ function handlers() {
         onSubscriptionError: vi.fn(),
         tauri: {
             onBehaviorConfigChanged: vi.fn(),
+            onPanelOpacityChanged: vi.fn(),
             onClipboardChanged: vi.fn(),
             onCaptureRejected: vi.fn(),
             onResourcesUpdated: vi.fn(),
@@ -79,6 +80,7 @@ describe("useClipboardLifecycleSubscriptions", () => {
             "tutorial-completed",
             "onboarding-permission-status-changed",
             "clipboard-behavior-config-changed",
+            "clipboard-panel-opacity-changed",
             "tab-order-changed",
             "custom-tabs-changed",
             "item-tags-changed",
@@ -90,6 +92,7 @@ describe("useClipboardLifecycleSubscriptions", () => {
             tauri.callbacks.get("clipboard-capture-rejected")?.({ payload: null });
             tauri.callbacks.get("window-show")?.({ payload: { x: 12, y: 24 } });
             tauri.callbacks.get("clipboard-resources-updated")?.({ payload: { epoch: 7 } });
+            tauri.callbacks.get("clipboard-panel-opacity-changed")?.({ payload: 64 });
             tauri.callbacks.get("clipboard-behavior-config-changed")?.({
                 payload: { link_auto_preview: false },
             });
@@ -109,6 +112,7 @@ describe("useClipboardLifecycleSubscriptions", () => {
         expect(callbacks.tauri.onWindowShow).toHaveBeenCalledWith({ x: 12, y: 24 });
         expect(callbacks.tauri.onResourcesUpdated).toHaveBeenCalledWith({ epoch: 7 });
         expect(callbacks.tauri.onCaptureRejected).toHaveBeenCalledOnce();
+        expect(callbacks.tauri.onPanelOpacityChanged).toHaveBeenCalledWith(64);
         expect(callbacks.tauri.onBehaviorConfigChanged)
             .toHaveBeenCalledWith({ link_auto_preview: false });
         expect(callbacks.tauri.onTabOrderChanged).toHaveBeenCalledWith({ order: ["record:9", "tab-a"] });

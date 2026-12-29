@@ -2,6 +2,10 @@
 use serde_json::{json, Value};
 
 pub(super) fn from_config(config: &crate::config::Config) -> Value {
+    from_config_with_opacity(config, config.clipboard_panel_opacity)
+}
+
+pub(super) fn from_config_with_opacity(config: &crate::config::Config, opacity: u8) -> Value {
     json!({"retainSearch":config.retain_search_history,
     "retainCategory":config.retain_tab_position,
     "retainPosition":config.retain_last_position,
@@ -9,6 +13,7 @@ pub(super) fn from_config(config: &crate::config::Config) -> Value {
     "tabSelection":config.tab_quick_select_enabled,
     "hoverPreview":config.hover_preview_enabled,
     "linkAutoPreview":config.link_auto_preview,
+    "backgroundOpacity":crate::panel_opacity::clamp(opacity),
     "plainShortcut":config.shortcut_keys.paste_into_plain_text.as_deref()
         .filter(|shortcut| !shortcut.is_empty()).unwrap_or("Shift+Enter"),
     "dockMotion": {
@@ -45,7 +50,7 @@ mod tests {
             data,
             json!({
             "retainSearch":false, "retainCategory":false, "retainPosition":false, "quickInput":true,
-            "tabSelection":true, "hoverPreview":false, "linkAutoPreview":true, "plainShortcut":"Shift+Enter"})
+            "tabSelection":true, "hoverPreview":false, "linkAutoPreview":true, "backgroundOpacity":35, "plainShortcut":"Shift+Enter"})
         );
     }
     #[test]
@@ -57,13 +62,14 @@ mod tests {
         config.tab_quick_select_enabled = false;
         config.hover_preview_enabled = true;
         config.link_auto_preview = false;
+        config.clipboard_panel_opacity = 70;
         config.shortcut_keys.paste_into_plain_text = Some("Control+Shift+V".into());
         let mut data = from_config(&config);
         data.as_object_mut().unwrap().remove("dockMotion");
         assert_eq!(
             data,
             json!({"retainSearch":true, "retainCategory":true, "retainPosition":false,
-            "quickInput":false, "tabSelection":false, "hoverPreview":true, "linkAutoPreview":false, "plainShortcut":"Control+Shift+V"})
+            "quickInput":false, "tabSelection":false, "hoverPreview":true, "linkAutoPreview":false, "backgroundOpacity":70, "plainShortcut":"Control+Shift+V"})
         );
         for shortcut in [None, Some(String::new())] {
             config.shortcut_keys.paste_into_plain_text = shortcut;

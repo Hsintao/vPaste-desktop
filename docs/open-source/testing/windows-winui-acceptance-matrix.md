@@ -14,6 +14,16 @@ unavailable, and `--main-ui=webview` remains available as a per-launch override.
 The historical audit batches below retain their original scope and local
 evidence; the Release memory comparison is recorded separately below.
 
+## 2026-12-29 Personal panel migration on a89a4db
+
+| Evidence | Coverage and limits |
+| --- | --- |
+| **S** | Traced WebView and WinUI copy, favorite note editing, filter icons, centered navigation, 324 DIP default height and stationary card text. The background tint uses a separate setting from the existing acrylic transparency control. |
+| **U** | Local source checks covered the menu dispatch, favorite visibility, material, docking and keyboard behavior. The generated card artwork matched all 22 manifest entries. Browser tests used a Windows platform override on macOS. |
+| **X** | Pending a Windows x64 build with WinUI. Run the native presentation tests, including clipping, stationary text, keyboard navigation and selection after a refresh. |
+| **A** | Pending a Windows app run. Compare WinUI and WebView for copy without paste, note add, edit, clear and reopen, pinned favorites, OCR, and cancel or commit of both transparency settings. |
+| **M** | Pending on Windows. Check focus after dismissing a note editor, fast input, DPI changes across monitors, high contrast, dark and light themes and reduced motion. |
+
 ## 2026-12-19 Empty history and focus loss (#517)
 
 | Evidence | Coverage and limits |

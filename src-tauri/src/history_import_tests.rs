@@ -708,6 +708,13 @@ fn merge_clipboard_database_supports_legacy_schema_without_pin_columns_and_merge
         )
         .unwrap();
 
+    clipboard::db::db()
+        .execute(
+            "UPDATE clipboard SET note = 'local' WHERE hash = 'conflict-keep-pin'",
+            [],
+        )
+        .unwrap();
+
     // 1. 不包含 pinned / pinned_at 的老归档应安全兼容并保留目标端原有置顶状态。
     let legacy_db = rusqlite::Connection::open(legacy_source.join("vpaste.db")).unwrap();
     legacy_db
@@ -790,6 +797,9 @@ fn merge_clipboard_database_supports_legacy_schema_without_pin_columns_and_merge
                     ('conflict-gain-pin', 3000, 'gain', 'gain', 'Text', 0, 1, 7200);",
         )
         .unwrap();
+    modern_db
+        .execute("UPDATE clipboard SET note = 'imported'", [])
+        .unwrap();
     drop(modern_db);
     assert_eq!(
         merge_clipboard_database(
@@ -816,6 +826,19 @@ fn merge_clipboard_database_supports_legacy_schema_without_pin_columns_and_merge
         .unwrap();
     assert_eq!(keep_merged, (1, 6500));
     assert_eq!(gain_merged, (1, 7200));
+    for (hash, expected) in [
+        ("conflict-keep-pin", "local"),
+        ("conflict-gain-pin", "imported"),
+    ] {
+        let note: String = dest
+            .query_row(
+                "SELECT note FROM clipboard WHERE hash = ?1",
+                [hash],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(note, expected);
+    }
 
     config::save(config::Config::default());
     *GLOBAL_APP_DATA_DIR.lock().unwrap() = None;

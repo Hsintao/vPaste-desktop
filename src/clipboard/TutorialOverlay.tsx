@@ -23,6 +23,7 @@ import type {
     TutorialPermissionId,
     TutorialPlatform,
 } from "./clipboardTutorial";
+import { TutorialFilterIcon } from "./tutorialFilterIcons";
 
 export type {
     TutorialFilterId,
@@ -426,7 +427,10 @@ export default function TutorialOverlay({
                     <div className={styles["tutorial-toggle-grid"]}>
                         {filters.map(filter => (
                             <label className={`${styles["tutorial-toggle"]} ${styles["tutorial-orbit-item"]}`} key={filter.id}>
-                                <span>{filter.name}</span>
+                                <span className={styles["tutorial-toggle-label"]}>
+                                    <TutorialFilterIcon filterId={filter.id} className={styles["tutorial-toggle-icon"]} />
+                                    <span>{filter.name}</span>
+                                </span>
                                 <Switch
                                     size="small"
                                     checked={filter.enabled}

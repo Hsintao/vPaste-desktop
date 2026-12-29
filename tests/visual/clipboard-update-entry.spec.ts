@@ -76,7 +76,7 @@ test("ready update shows a round blue icon right of settings without growing the
     expect(Math.abs(updateBox.y - settingsBox.y)).toBeLessThanOrEqual(1);
     expect(updateBox.width).toBe(settingsBox.width);
     expect(updateBox.height).toBe(settingsBox.height);
-    await expect(page.locator("[class*='clipboard-header']").first()).toHaveCSS("height", "48px");
+    await expect(page.locator("[class*='clipboard-header']").first()).toHaveCSS("height", "44px");
 
     const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ui-accent").trim());
     expect(accent).toBe("#1e92ee");

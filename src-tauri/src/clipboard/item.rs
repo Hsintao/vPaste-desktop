@@ -142,6 +142,7 @@ pub struct Item {
     pub pinned: bool,
     #[serde(rename = "pinnedAt")]
     pub pinned_at: u64,
+    pub note: String,
     pub tags: Vec<ItemTag>,
 }
 

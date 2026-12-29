@@ -782,8 +782,8 @@ winrt::fire_and_forget RunNativePresentationRegression(
             card.dimensions.Text(L"1920 × 1080");
             card.dimensions.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
             // Measure the card independently of ListView's deferred realization.
-            card.surface.Measure({static_cast<float>(kCardWidth + 16), static_cast<float>(kCardHeight)});
-            card.surface.Arrange({0, 0, static_cast<float>(kCardWidth + 16), static_cast<float>(kCardHeight)});
+            card.surface.Measure({static_cast<float>(kCardWidth + kCardGap), static_cast<float>(kCardHeight)});
+            card.surface.Arrange({0, 0, static_cast<float>(kCardWidth + kCardGap), static_cast<float>(kCardHeight)});
             const auto dimensionsPosition = card.dimensions.TransformToVisual(card.surface).TransformPoint({0, 0});
             const auto timePosition = card.time.TransformToVisual(card.surface).TransformPoint({0, 0});
             const bool cardFits = card.dimensions.ActualHeight() > 0 &&
@@ -1833,7 +1833,7 @@ winrt::fire_and_forget RunNativePresentationRegression(
                 winrt::check_hresult(g_panel.history.SelectedIndex() == 0 && !g_historyView.restore &&
                     g_panel.historyScroll.BringIntoViewOnFocusChange() ? S_OK : E_FAIL);
                 HandleMainKey({.key=VK_NEXT});
-                winrt::check_hresult(g_panel.history.SelectedIndex() == HistoryPageStep(g_panel.historyScroll.ViewportWidth(), kCardWidth + 16) ? S_OK : E_FAIL);
+                winrt::check_hresult(g_panel.history.SelectedIndex() == HistoryPageStep(g_panel.historyScroll.ViewportWidth(), kCardWidth + kCardGap) ? S_OK : E_FAIL);
                 HandleMainKey({.key=VK_END}); co_await NextNativeFrame();
                 winrt::check_hresult(g_panel.history.SelectedIndex() == 35 ? S_OK : E_FAIL);
                 currentStage = 61;
@@ -4008,31 +4008,25 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
         g_panel.rows[1].pointerOver = hover == 1;
         UpdateCardPreviewMotion();
     };
-    const auto moving = [](std::shared_ptr<vpaste::winui::AutoScrollCardPreview> preview)
-        -> winrt::Windows::Foundation::IAsyncOperation<bool> {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto verifyFixed = [a, b]() -> winrt::Windows::Foundation::IAsyncAction {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
         do {
             co_await NextNativeFrame();
-            if (preview->viewport.VerticalOffset() >= 32) co_return true;
+            winrt::check_hresult(!a->Animating() && !b->Animating() &&
+                a->viewport.VerticalOffset() <= 0.5 && b->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
         } while (std::chrono::steady_clock::now() < deadline);
-        co_return false;
     };
-    move(0, 0);
     stage = 2581;
-    const bool firstMoves = co_await moving(a);
-    move(1, 0); // The selected card can still be active when a neighbor is hovered.
+    move(0, 0);
+    co_await verifyFixed();
     stage = 2582;
-    const bool neighborMoves = co_await moving(b);
-    const bool overlap = a->viewport.VerticalOffset() > 0 && a->Animating();
-    move(1, 1);
-    for (int frame = 0; frame < 12 && a->viewport.VerticalOffset() > 0.5; ++frame) co_await NextNativeFrame();
-    const bool firstRetired = !a->Animating() && a->viewport.VerticalOffset() <= 0.5;
-    move(0, 1);
+    move(1, 0);
+    co_await verifyFixed();
     stage = 2583;
-    const bool returnMoves = co_await moving(a);
-    std::fprintf(stderr, "WinUI card scroll switch: first=%d neighbor=%d overlap=%d retired=%d return=%d\n",
-        firstMoves, neighborMoves, overlap, firstRetired, returnMoves);
-    winrt::check_hresult(firstMoves && neighborMoves && overlap && firstRetired && returnMoves ? S_OK : E_FAIL);
+    move(1, 1);
+    co_await verifyFixed();
+    move(0, 1);
+    co_await verifyFixed();
     stage = 2584;
     Media::Imaging::RenderTargetBitmap bitmap;
     co_await bitmap.RenderAsync(g_panel.root);
@@ -4061,7 +4055,7 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
             if (y >= top && y < bottom) ++inside;
             else if (y < top - 1 || y > bottom) ++outside;
         }
-        std::fprintf(stderr, "WinUI moving card pixels: offset=%.1f body=(%.1f,%.1f) header=(%.1f,%.1f) inside=%d outside=%d\n",
+        std::fprintf(stderr, "WinUI fixed card pixels: offset=%.1f body=(%.1f,%.1f) header=(%.1f,%.1f) inside=%d outside=%d\n",
             viewport.VerticalOffset(), body.Y, body.Height, header.Y, header.Height, inside, outside);
         winrt::check_hresult(body.Y + 0.5 >= header.Y + header.Height && inside > 0 && outside == 0 ? S_OK : E_FAIL);
     }
@@ -4078,18 +4072,8 @@ winrt::Windows::Foundation::IAsyncAction CheckCardHoverScroll(std::uint32_t &sta
 
     move(0, 0);
     stage = 2586;
-    const auto bottom = a->viewport.ScrollableHeight();
-    const auto loopUntil = std::chrono::steady_clock::now() + std::chrono::seconds(8);
-    bool reachedBottom = false, returnedToTop = false, restarted = false;
-    do {
-        co_await NextNativeFrame();
-        const auto offset = a->viewport.VerticalOffset();
-        reachedBottom |= offset >= bottom - 1;
-        returnedToTop |= reachedBottom && offset <= 0.5;
-        restarted = returnedToTop && offset > 8;
-    } while (!restarted && std::chrono::steady_clock::now() < loopUntil);
-    std::fprintf(stderr, "WinUI card scroll loop: bottom=%d top=%d restarted=%d\n", reachedBottom, returnedToTop, restarted);
-    winrt::check_hresult(restarted && !b->Animating() && b->viewport.VerticalOffset() <= 0.5 ? S_OK : E_FAIL);
+    winrt::check_hresult(a->viewport.ScrollableHeight() > 0 ? S_OK : E_FAIL);
+    co_await verifyFixed();
     move(-1, -1);
 }
 
@@ -8423,7 +8407,7 @@ winrt::fire_and_forget RunNativeShellRegression(
             }
             if (g_panel.historyScroll) {
                 HistoryViewportInput();
-                g_panel.historyScroll.ChangeView(winrt::box_value((cycle % 3) * (kCardWidth + 16) * 6).as<winrt::Windows::Foundation::IReference<double>>(),
+                g_panel.historyScroll.ChangeView(winrt::box_value((cycle % 3) * (kCardWidth + kCardGap) * 6).as<winrt::Windows::Foundation::IReference<double>>(),
                     nullptr, nullptr, true);
                 co_await NextNativeFrame();
             }
@@ -8441,15 +8425,15 @@ winrt::fire_and_forget RunNativeShellRegression(
                 // Recycled cached containers can remain loaded at WinUI's
                 // offscreen parking coordinates. Check the actual viewport.
                 if (bounds.X + bounds.Width <= 0 || bounds.X >= g_panel.history.ActualWidth()) continue;
-                if (std::abs(bounds.Width - (kCardWidth + 16)) >= 1)
+                if (std::abs(bounds.Width - (kCardWidth + kCardGap)) >= 1)
                     std::fprintf(stderr, "WinUI card width: cycle=%d index=%u width=%.1f\n", cycle, index, bounds.Width);
-                winrt::check_hresult(std::abs(bounds.Width - (kCardWidth + 16)) < 1 ? S_OK : E_FAIL);
+                winrt::check_hresult(std::abs(bounds.Width - (kCardWidth + kCardGap)) < 1 ? S_OK : E_FAIL);
                 if (previous) {
                     const auto left = previous.TransformToVisual(g_panel.history).TransformPoint({0, 0});
-                    if (std::abs(bounds.X - left.X - (kCardWidth + 16)) >= 1)
+                    if (std::abs(bounds.X - left.X - (kCardWidth + kCardGap)) >= 1)
                         std::fprintf(stderr, "WinUI card gap: cycle=%d index=%u left=%.1f previous=%.1f delta=%.1f\n",
                             cycle, index, bounds.X, left.X, bounds.X - left.X);
-                    winrt::check_hresult(std::abs(bounds.X - left.X - (kCardWidth + 16)) < 1 ? S_OK : E_FAIL);
+                    winrt::check_hresult(std::abs(bounds.X - left.X - (kCardWidth + kCardGap)) < 1 ? S_OK : E_FAIL);
                 }
                 previous = frame; ++realized;
             }

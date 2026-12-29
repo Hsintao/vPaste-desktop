@@ -20,6 +20,7 @@ async function openPanel(page: Page, mode: "single" | "double", hover: boolean, 
         Object.defineProperty(navigator, "userAgentData", { value: { platform: mac ? "macOS" : "Windows" }, configurable: true });
         let nextId = 0;
         let previewMode: string | null = null;
+        let favoriteNote = "";
         let hoverRequest = 0;
         const callbacks = new Map<number, (event: unknown) => void>();
         const listeners = new Map<string, number>();
@@ -31,11 +32,15 @@ async function openPanel(page: Page, mode: "single" | "double", hover: boolean, 
                 invoke: async (command: string, args: Record<string, unknown> = {}) => {
                     calls.push({ command, args });
                     if (command === "get_config") return JSON.stringify({ multilingual: "Chinese", onboarding_completed: true, mouse_paste_mode: mode, hover_preview_enabled: hover });
+                    if (command === "set_item_note" && args.hash === "third") {
+                        favoriteNote = String(args.note);
+                        return favoriteNote;
+                    }
                     if (command === "search") return JSON.stringify({
                         list: Array.from({ length: recordCount }, (_, i) => ["first", "second", "third"][i] || `record-${i + 1}`).map((hash, i) => ({
                             id: recordCount - i, hash, itemType: linkCard && i === 1 ? "Link" : "Text",
                             content: linkCard && i === 1 ? "https://example.com/page" : `${hash} local record`, richHtml: i === 1 ? "<b>second rich text</b>" : "",
-                            textContent: "", previewContent: "", time: 3 - i, label: 0, appSource: "", appIconPath: "", tags: [],
+                            textContent: "", previewContent: "", time: 3 - i, label: i === 2 ? 1 : 0, note: i === 2 ? favoriteNote : "", appSource: "", appIconPath: "", tags: [],
                         })), consumed: recordCount, hasMore: false, nextId: 0, nextTime: 0,
                     });
                     if (command === "show_preview_window") {
@@ -185,13 +190,48 @@ for (const mac of [false, true]) {
         const expectedHash = `record-${["first", "second", "third"].includes(previous) ? ["first", "second", "third"].indexOf(previous) + 6 : Number(previous.split("-")[1]) + 5}`;
         await expect(card(page, expectedHash)).toHaveClass(/selected/);
         await expect(container).not.toHaveClass(/wheel-scrolling/);
-        await page.mouse.move(point.x + 2, point.y);
+        // The original pointer can land in the gap after keyboard scrolling.
+        const visibleCard = await card(page, expectedHash).boundingBox();
+        const nextPoint = { x: visibleCard!.x - 140, y: point.y };
+        await page.mouse.move(nextPoint.x, nextPoint.y);
         await expect.poll(async () => {
-            const hash = await page.evaluate(({ x, y }) => document.elementFromPoint(x + 2, y)?.closest<HTMLElement>("[data-hash]")?.dataset.hash || "", point);
+            const hash = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-hash]")?.dataset.hash || "", nextPoint);
+            if (hash === expectedHash) return "";
             return hash && await card(page, hash).getAttribute("class");
         }).toMatch(/selected/);
     });
 }
+
+test("favorite notes survive refresh and can be edited and cleared in the card header", async ({ page }) => {
+    await openPanel(page, "double", false);
+    const favorite = card(page, "third");
+    const dialog = page.getByRole("dialog");
+    for (const [before, after] of [["", "项目进度"], ["项目进度", "项目归档"], ["项目归档", ""]]) {
+        await favorite.click({ button: "right" });
+        await page.getByText(before ? "编辑备注" : "添加备注", { exact: true }).click();
+        const input = dialog.getByRole("textbox");
+        await expect(input).toHaveValue(before);
+        const searches = await callCount(page, "search");
+        if (after) await input.fill(after);
+        await dialog.getByRole("button", { name: after ? "保存" : "清除备注" }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect.poll(() => callCount(page, "search")).toBeGreaterThan(searches);
+        if (after) await expect(favorite.getByText(after, { exact: true })).toBeVisible();
+        if (before) await expect(favorite.getByText(before, { exact: true })).toHaveCount(0);
+    }
+    expect(await callCount(page, "paste")).toBe(0);
+});
+
+test("copy only writes the pointed history record without pasting", async ({ page }) => {
+    await openPanel(page, "double", false);
+    await card(page, "second").click({ button: "right" });
+    await page.getByText("仅复制", { exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as MousePreviewWindow).__mousePreview.calls
+        .filter(call => call.command === "copy").map(call => call.args)))
+        .toEqual([{ hash: "second", item: "second local record", itemType: "Text" }]);
+    await expect(page.getByText("已复制到剪贴板", { exact: true })).toBeVisible();
+    expect(await callCount(page, "paste")).toBe(0);
+});
 
 test("menus lock pointer selection and pinned previews stay fixed", async ({ page }) => {
     await openPanel(page, "double", true);
@@ -286,7 +326,7 @@ async function expectVisibleCardCoverage(page: Page, count: number) {
 for (const mac of [false, true]) {
     for (const reducedMotion of [false, true]) {
         test(`preview navigation preserves every visible card before scrolling (mac: ${mac}, reduced: ${reducedMotion})`, async ({ page }) => {
-            await page.setViewportSize({ width: 1600, height: 720 });
+            await page.setViewportSize({ width: 1640, height: 720 });
             await page.clock.install();
             await openPanel(page, "double", false, mac, false, 80, reducedMotion);
             await page.clock.runFor(700);

@@ -1458,3 +1458,23 @@ filtered, since tools may set it on content the user wants to keep.
 | S | Traced the settings manager, both source lookups (frontmost app and declared `org.nspasteboard.source`) and the shared icon cache. |
 | U | Vitest covers list order and duplicates, a failed list, choosing, cancelling and rejecting an app, and the unchanged Windows list. Rust on macOS covers each marker on a private pasteboard, ordinary types, name matching and picking Finder's bundle. |
 | M | Pending: ignore an app from the running list and from a file, then copy in it before and after a restart; an app whose localized name differs from its bundle name; 1Password, Bitwarden and a text expander; screenshot and translation tools must still be recorded. |
+
+### Personal panel migration on a89a4db (2026-12-29)
+
+A left or right double Command can invoke the configured main panel or queue.
+The context menu can copy without pasting. Only favorite records display their
+note in the header. Removing a favorite hides its note and excludes it from
+search. Restoring the favorite brings the note back.
+
+The default layout uses a 324 pt panel, 44 pt toolbar, 260 × 262 pt cards and
+10 pt gaps. Center the search and tabs within the space allowed by the actions.
+Keep custom tab names and emoji. Hovering a card leaves its text stationary.
+Background opacity previews must finish or cancel independently of panel size.
+
+| Evidence | Coverage and limits |
+| --- | --- |
+| S | Traced shortcut registration, the clipboard database and index, the WebView reference and the SwiftUI and AppKit renderers. The native menu uses the record hash. |
+| U | Rust covered independent modifier bindings, note search and reopening a migrated SQLite file. XCTest covered copy without paste, favorite menu visibility, onboarding icons, toolbar geometry, backdrop opacity, rich text and appearance changes. The final run had 267 passes and one environment skip for preview focus. A queue release and blur ordering check failed once, then passed five isolated runs and the full reruns. |
+| X | XAML does not apply to the macOS renderers. |
+| A | A Debug app with 500 synthetic records showed a SwiftUI toolbar, no main WebView, a 1728 × 324 host and 72 loaded records. The separate WebView run passed all eight preview and normal geometry measurements across large, small, medium and large sizes. These probes exercised startup and layout. |
+| M | Still pending on a physical keyboard with Accessibility permission granted and revoked. Check both Command keys, interrupted chords, copy into another app, preview focus, rapid size and opacity changes, and cancellation across displays. |

@@ -202,6 +202,7 @@ export default function Config({ bridge = tauriSettingsBridge }: { bridge?: Sett
     const activeSection = [
         <GeneralSettings bridge={bridge} config={config} languages={languages} t={t} onSave={saveConfig}
             onPanelSizeSaved={size => setConfig(current => ({ ...current, clipboard_panel_size: size }))}
+            onPanelOpacitySaved={opacity => setConfig(current => ({ ...current, clipboard_panel_opacity: opacity }))}
             onPanelTransparencySaved={transparency => setConfig(current => ({ ...current, winui_panel_transparency: transparency }))} />,
         <DataSettings bridge={bridge} config={config} storagePaths={storagePaths} t={t} onSave={saveConfig} onBlockingOperationChange={setBlockingOperation} dialogBackdropClassName={nativeWindowsSurface ? layout.windowSurfaceBackdrop : undefined} />,
         <ShortcutSettings bridge={bridge} config={config} t={t} onSave={saveConfig} />,

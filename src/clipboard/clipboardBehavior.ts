@@ -28,9 +28,26 @@ export async function requestClipboardHide(
     // A stale native generation also resolves successfully. It cannot set hidden.
 }
 
+export const DEFAULT_CLIPBOARD_PANEL_OPACITY = 35;
+
+export function clampClipboardPanelOpacity(value?: number | null): number {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        return DEFAULT_CLIPBOARD_PANEL_OPACITY;
+    }
+    return Math.round(Math.max(0, Math.min(100, value)));
+}
+
+export function applyClipboardPanelOpacity(opacity: number): void {
+    if (typeof document === "undefined") return;
+    const clamped = clampClipboardPanelOpacity(opacity);
+    const alpha = Math.max(0.04, Math.min(0.98, clamped / 100));
+    document.documentElement.style.setProperty("--ui-clipboard-panel-opacity", alpha.toFixed(2));
+}
+
 export type ClipboardShowPreferences = {
     activeTab: string;
     linkAutoPreview: boolean;
+    panelOpacity: number;
     pasteAsTextShortcut: string;
     quickInputEnabled: boolean;
     retainLastPosition: boolean;
@@ -76,6 +93,7 @@ export function resolveClipboardShowPreferences(
     return {
         activeTab: retainTabPosition ? currentActiveTab : "all",
         linkAutoPreview: config.link_auto_preview !== false,
+        panelOpacity: clampClipboardPanelOpacity(config.clipboard_panel_opacity),
         pasteAsTextShortcut:
             config.shortcut_keys?.paste_into_plain_text
             || DEFAULT_PASTE_AS_TEXT_SHORTCUT,

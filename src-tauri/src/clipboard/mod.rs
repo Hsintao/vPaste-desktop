@@ -258,6 +258,7 @@ pub(crate) struct StoredItem {
     pub(crate) time: u64,
     pub(crate) search_index: u8,
     pub(crate) label: u64,
+    pub(crate) note: String,
     pub(crate) pinned: bool,
     pub(crate) pinned_at: u64,
 }
@@ -310,6 +311,7 @@ pub(crate) fn read_stored_item(row: &Row) -> Result<StoredItem, Error> {
         label: row.get("label")?,
         pinned,
         pinned_at,
+        note: row.get("note").unwrap_or_default(),
     })
 }
 
@@ -373,7 +375,11 @@ fn materialize_item_with_rich(stored: StoredItem, tags: Vec<ItemTag>, rich_html:
         }
         _ => {}
     }
-    let app_icon_path = resolve_app_icon_path(&stored.app_source, stored.app_icon_path);
+    let app_icon_path = resolve_app_icon_path(
+        &stored.app_source,
+        stored.app_icon_path,
+        &stored.source_metadata.bundle_id,
+    );
     let title_color = app_icon_dominant_color(&app_icon_path).unwrap_or(stored.title_color);
 
     Item {
@@ -395,6 +401,7 @@ fn materialize_item_with_rich(stored: StoredItem, tags: Vec<ItemTag>, rich_html:
         time: stored.time,
         search_index: stored.search_index,
         label: stored.label,
+        note: stored.note,
         pinned: stored.pinned,
         pinned_at: if stored.pinned { stored.pinned_at } else { 0 },
         tags,
@@ -581,7 +588,11 @@ fn bundled_app_source_icon_path(app_source: &str) -> Option<String> {
     Some(icon_path.to_string_lossy().to_string())
 }
 
-fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
+fn resolve_app_icon_path(
+    app_source: &str,
+    stored_icon_path: String,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] bundle_id: &str,
+) -> String {
     if is_vpaste_source(app_source) {
         return vpaste_source_icon_path()
             .unwrap_or_else(|| prefer_jumbo_app_icon(stored_icon_path));
@@ -592,6 +603,8 @@ fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
     } else {
         bundled_app_source_icon_path(app_source).unwrap_or(stored_icon_path)
     };
+    #[cfg(target_os = "macos")]
+    let icon = macos::listen::source_icon_template_path(bundle_id, &icon);
     #[cfg(target_os = "windows")]
     {
         windows::source_icons::for_history(app_source, icon)
@@ -603,6 +616,11 @@ fn resolve_app_icon_path(app_source: &str, stored_icon_path: String) -> String {
 }
 
 fn app_icon_dominant_color(icon_path: &str) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let icon_path = &macos::listen::source_icon_path_for_appearance(
+        icon_path,
+        macos::listen::SourceIconAppearance::Light,
+    );
     if icon_path.is_empty() {
         return None;
     }
@@ -749,7 +767,8 @@ fn missing_app_icon_path_is_not_exposed() {
             .unwrap_or_else(|err| err.into_inner());
         *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() =
             Some(root.path().to_string_lossy().into_owned());
-        let resolved = resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string());
+        let resolved =
+            resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string(), "");
         assert_eq!(
             Path::new(&resolved).file_name().unwrap(),
             "neutral-source-v1.png"
@@ -758,7 +777,7 @@ fn missing_app_icon_path_is_not_exposed() {
     }
     #[cfg(not(target_os = "windows"))]
     assert_eq!(
-        resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string()),
+        resolve_app_icon_path("Missing App", missing.to_string_lossy().to_string(), ""),
         ""
     );
 }
@@ -949,7 +968,11 @@ fn collect_history_refs(
             }
             let tags = tags_by_clipboard_id.remove(&stored.id).unwrap_or_default();
             let (app_icon_path, title_color) = if include_source_artwork {
-                let icon_path = resolve_app_icon_path(&stored.app_source, stored.app_icon_path);
+                let icon_path = resolve_app_icon_path(
+                    &stored.app_source,
+                    stored.app_icon_path,
+                    &stored.source_metadata.bundle_id,
+                );
                 let color = app_icon_dominant_color(&icon_path).unwrap_or(stored.title_color);
                 (icon_path, color)
             } else {
@@ -975,6 +998,7 @@ fn collect_history_refs(
                 item_type,
                 time: stored.time,
                 label: stored.label,
+                note: stored.note,
                 pinned: stored.pinned,
                 pinned_at: if stored.pinned { stored.pinned_at } else { 0 },
                 tags,
@@ -1515,6 +1539,7 @@ pub(crate) fn stored_item_search_content(stored: &StoredItem) -> String {
         stored.source.as_str(),
         stored.app_source.as_str(),
         image_text.as_str(),
+        if stored.label == 1 { &stored.note } else { "" },
     ]
     .join("\n")
 }
@@ -1756,10 +1781,41 @@ pub fn set_favorite(hash: &str, favorite: bool) -> Result<usize, Error> {
     let _cleanup = crate::auto_cleanup::pause();
     crate::auto_cleanup::request();
     let label = if favorite { 1_u64 } else { 0_u64 };
-    db().execute(
-        "update clipboard set label = ?1 where hash = ?2",
+    let affected = db().execute(
+        "update clipboard set label = ?1, search_index = case when note <> '' then 0 else search_index end where hash = ?2",
         rusqlite::params![label, hash],
-    )
+    )?;
+    if affected > 0 {
+        engine::refresh_stored(hash);
+    }
+    Ok(affected)
+}
+
+pub const MAX_NOTE_CHARS: usize = 120;
+
+pub fn set_note(hash: &str, note: &str) -> Result<String, String> {
+    let _cleanup = crate::auto_cleanup::pause();
+    let normalized = note.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.chars().count() > MAX_NOTE_CHARS {
+        return Err(crate::language::translate_current(
+            "Notes cannot exceed 120 characters",
+        ));
+    }
+    // Verify favorite membership in the same write so a stale editor cannot
+    // attach a note after the item was removed from Favorites.
+    let affected = db()
+        .execute(
+            "UPDATE clipboard SET note = ?1, search_index = 0 WHERE hash = ?2 AND label = 1",
+            rusqlite::params![normalized, hash],
+        )
+        .map_err(|err| err.to_string())?;
+    if affected == 0 {
+        return Err(crate::language::translate_current(
+            "Only favorite items can have notes",
+        ));
+    }
+    engine::refresh_stored(hash);
+    Ok(normalized)
 }
 
 /// 更新单条剪贴板记录的置顶状态，并同步刷新搜索索引排序字段。
@@ -1977,7 +2033,7 @@ pub fn recent_app_source_options(days: u64) -> Result<Vec<AppSourceOption>, Stri
     let mut options = Vec::new();
     for row in rows {
         let mut option = row.map_err(|err| err.to_string())?;
-        option.icon_path = resolve_app_icon_path(&option.source, option.icon_path);
+        option.icon_path = resolve_app_icon_path(&option.source, option.icon_path, "");
         options.push(option);
     }
     Ok(options)
@@ -3107,13 +3163,14 @@ fn insert_history_item(
                 if previous_hash != item.hash {
                     engine::delete(previous_hash);
                 }
-                if let Ok((row_id, pinned, pinned_at)) = conn.query_row(
-                    "select id, coalesce(pinned, 0), coalesce(pinned_at, 0) from clipboard where hash = ?1",
+                if let Ok((row_id, pinned, pinned_at, note)) = conn.query_row(
+                    "select id, coalesce(pinned, 0), coalesce(pinned_at, 0),
+                            case when label = 1 then note else '' end from clipboard where hash = ?1",
                     [&item.hash],
-                    |row| Ok((row.get::<_, u64>(0)?, row.get::<_, i64>(1)? != 0, row.get::<_, u64>(2)?)),
+                    |row| Ok((row.get::<_, u64>(0)?, row.get::<_, i64>(1)? != 0, row.get::<_, u64>(2)?, row.get::<_, String>(3)?)),
                 ) {
                     engine::insert_with_pin(
-                        &captured_item_search_content(item, search_content, source, app_source),
+                        &captured_item_search_content(item, search_content, source, app_source, &note),
                         &item.hash,
                         &row_id,
                         item.time,
@@ -3172,7 +3229,7 @@ fn insert_history_item(
     let row_id = conn.last_insert_rowid() as u64;
 
     engine::insert(
-        &captured_item_search_content(item, search_content, source, app_source),
+        &captured_item_search_content(item, search_content, source, app_source, ""),
         &item.hash,
         &row_id,
         item.time,
@@ -3187,6 +3244,7 @@ fn captured_item_search_content(
     search_content: &str,
     source: &str,
     app_source: &str,
+    note: &str,
 ) -> String {
     let image_text = if item.item_type == ItemType::Image {
         crate::image_ocr::cached_text(&item.hash)
@@ -3200,6 +3258,7 @@ fn captured_item_search_content(
         source,
         app_source,
         image_text.as_str(),
+        note,
     ]
     .join("\n")
 }
@@ -3680,6 +3739,7 @@ fn insert_rich_text_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         pinned: false,
         pinned_at: 0,
         tags: Vec::new(),
@@ -3740,6 +3800,7 @@ pub(crate) fn insert_test_room_rich_text(
         time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         pinned: false,
         pinned_at: 0,
         tags: Vec::new(),
@@ -3792,6 +3853,7 @@ fn insert_text_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         pinned: false,
         pinned_at: 0,
         tags: Vec::new(),
@@ -3876,6 +3938,7 @@ fn insert_image_with_text_and_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         pinned: false,
         pinned_at: 0,
         tags: Vec::new(),
@@ -3940,6 +4003,7 @@ fn insert_file_from_app_impl(
         time: request.context.time,
         search_index: 1,
         label: 0,
+        note: String::new(),
         pinned: false,
         pinned_at: 0,
         tags: Vec::new(),
@@ -4113,6 +4177,71 @@ mod tests {
     fn reset_test_storage_config() {
         engine::shutdown_runtime_for_tests();
         crate::config::save(crate::config::Config::default());
+    }
+
+    #[test]
+    fn favorite_note_is_normalized_searchable_and_restored_after_unfavorite() {
+        let _guard = crate::TEST_APP_DATA_LOCK.lock().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        *crate::GLOBAL_APP_DATA_DIR.lock().unwrap() =
+            Some(app_data.path().to_string_lossy().to_string());
+        crate::config::save(crate::config::Config {
+            storage_dir: app_data.path().to_string_lossy().to_string(),
+            ..Default::default()
+        });
+        crate::clipboard::db::init();
+        crate::paste_queue::set_active(false);
+        let hash = insert_text_from_app("ordinary body".into(), "Notes", "").unwrap();
+        assert!(set_note(&hash, "before favorite").is_err());
+        set_favorite(&hash, true).unwrap();
+        assert_eq!(
+            set_note(&hash, "  项目   备注\n第二行  ").unwrap(),
+            "项目 备注 第二行"
+        );
+        assert_eq!(try_get_by_hash(&hash).unwrap().note, "项目 备注 第二行");
+        assert!(stored_item_search_content(
+            &db()
+                .query_row(
+                    "SELECT * FROM clipboard WHERE hash=?1",
+                    [&hash],
+                    read_stored_item,
+                )
+                .unwrap()
+        )
+        .contains("项目 备注 第二行"));
+        assert_eq!(
+            search("项目 备注", 0, 0, 10, "__all").unwrap().list[0].hash,
+            hash
+        );
+        let pin = set_pin(&hash, true).unwrap();
+        assert_eq!(
+            insert_text_from_app("ordinary body".into(), "Notes", "").unwrap(),
+            hash
+        );
+        let hit = search("项目 备注", 0, 0, 10, "__all")
+            .unwrap()
+            .list
+            .remove(0);
+        assert_eq!(hit.note, "项目 备注 第二行");
+        assert_eq!(hit.pinned_at, pin);
+        set_favorite(&hash, false).unwrap();
+        assert!(search("项目 备注", 0, 0, 10, "__all")
+            .unwrap()
+            .list
+            .is_empty());
+        assert_eq!(try_get_by_hash(&hash).unwrap().note, "项目 备注 第二行");
+        set_favorite(&hash, true).unwrap();
+        assert_eq!(
+            search("项目 备注", 0, 0, 10, "__all").unwrap().list[0].hash,
+            hash
+        );
+        assert!(set_note(&hash, &"备".repeat(MAX_NOTE_CHARS + 1)).is_err());
+        assert_eq!(set_note(&hash, " \n ").unwrap(), "");
+        assert!(search("项目 备注", 0, 0, 10, "__all")
+            .unwrap()
+            .list
+            .is_empty());
+        reset_test_storage_config();
     }
 
     #[test]
@@ -4856,6 +4985,7 @@ mod tests {
             time: 1,
             search_index: 0,
             label: 0,
+            note: String::new(),
             pinned: false,
             pinned_at: 0,
             tags: Vec::new(),
@@ -5133,6 +5263,7 @@ mod tests {
             time: 1,
             search_index: 1,
             label: 0,
+            note: String::new(),
             pinned: false,
             pinned_at: 0,
         });
@@ -6373,6 +6504,7 @@ mod tests {
             time: 20_000,
             search_index: 0,
             label: 1,
+            note: String::new(),
             pinned: false,
             pinned_at: 0,
             tags: vec![],

@@ -9,9 +9,9 @@ describe("card image resolution across displays", () => {
         function Probe() { return <output data-testid="pixels">{useCardPreviewPixelWidth()}</output>; }
         Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
         render(<Probe />);
-        expect(screen.getByTestId("pixels")).toHaveTextContent("240");
-        act(() => { Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 }); window.dispatchEvent(new Event("resize")); });
         expect(screen.getByTestId("pixels")).toHaveTextContent("480");
+        act(() => { Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 }); window.dispatchEvent(new Event("resize")); });
+        expect(screen.getByTestId("pixels")).toHaveTextContent("720");
         act(() => { Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 3 }); window.dispatchEvent(new Event("resize")); });
         expect(screen.getByTestId("pixels")).toHaveTextContent("720");
     });

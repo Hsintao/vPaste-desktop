@@ -6,7 +6,7 @@ describe("WinUI keyboard and show-preference wiring", () => {
     it("builds one keyboard policy and synchronously applies existing settings", () => {
         const bridge = readFileSync("src-tauri/src/winui_panel.rs", "utf8");
         expect(bridge).toContain("vpaste_winui_set_behavior");
-        expect(bridge).toContain("behavior::from_config(&crate::config::get())");
+        expect(bridge).toMatch(/let config = crate::config::get\(\);\s*let bytes = serde_json::to_vec\(&behavior::from_config_with_opacity\(\s*&config,\s*crate::panel_opacity::current\(\)/);
         const host = readFileSync(`${native}WinUiPanel.cpp`, "utf8");
         expect(host).toContain("SendMessageW(window, kSetBehavior");
         expect(host).toContain("NativeControlOwnsKeys(args.OriginalSource())");

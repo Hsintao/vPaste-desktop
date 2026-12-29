@@ -259,7 +259,13 @@ pub fn save(update: TextUpdate) -> Result<Item, String> {
     edited.search_index = 0;
     let item = materialize_item(edited);
     engine::insert_with_pin(
-        &captured_item_search_content(&item, &update.text, &source, &stored.app_source),
+        &captured_item_search_content(
+            &item,
+            &update.text,
+            &source,
+            &stored.app_source,
+            if stored.label == 1 { &stored.note } else { "" },
+        ),
         &hash,
         &(update.id as u64),
         time,
@@ -409,12 +415,18 @@ mod tests {
         let document = load(&hash).unwrap();
         touch(&hash).unwrap();
         set_favorite(&hash, true).unwrap();
+        set_note(&hash, "noteneedle").unwrap();
         let tag = create_tag("Keep").unwrap();
         assign_tag(&hash, tag.id).unwrap();
         let edited = save(update(&document, "edited replacement")).unwrap();
         assert_eq!(edited.id, document.id);
         assert_eq!(edited.label, 1);
         assert_eq!(edited.tags[0].id, tag.id);
+        assert_eq!(edited.note, "noteneedle");
+        assert_eq!(
+            engine::search_page("noteneedle", 0, 10).unwrap().hashes,
+            vec![edited.hash.clone()]
+        );
         assert_eq!(edited.app_source, "Browser");
         assert!(edited.time > 1);
         assert!(try_get_by_hash(&hash).is_none());

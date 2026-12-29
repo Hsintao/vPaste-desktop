@@ -10,7 +10,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-        return this.className.includes("virtual-list-probe") || this.style.position === "absolute" ? 220 : 0;
+        return this.className.includes("virtual-list-probe") || this.style.position === "absolute" ? 260 : 0;
     });
     vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
         return parseFloat(this.style.left) || 0;

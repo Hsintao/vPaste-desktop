@@ -24,6 +24,28 @@ afterEach(() => {
 });
 
 describe("clipboard card header", () => {
+    it("shows a favorite note as the color-bar title while retaining the type tooltip and timestamp", () => {
+        const item = new Item(9, "noted", ItemType.Text, "body", Date.now(), undefined, "", "", 1,
+            "", "", "", [], undefined, false, undefined, false, 0, "Very important note");
+        render(<ClipboardCard item={item} selected={false} simulatedHover={false} refreshKey={0}
+            searchQuery="" filterMotionIndex={0} mediaPlaybackReady={false}
+            t={key => key} onContextMenu={vi.fn()} />);
+        const title = screen.getByText("Very important note");
+        expect(title).toHaveAttribute("title", "Very important note (type.text)");
+        expect(screen.queryByText("type.text")).not.toBeInTheDocument();
+        expect(title.parentElement?.nextElementSibling).toHaveClass(/card-timestamp/);
+    });
+
+    it("keeps a saved note hidden when the item is no longer favorite", () => {
+        const item = new Item(9, "noted", ItemType.Text, "body", Date.now(), undefined, "", "", 0,
+            "", "", "", [], undefined, false, undefined, false, 0, "Retained note");
+        render(<ClipboardCard item={item} selected={false} simulatedHover={false} refreshKey={0}
+            searchQuery="" filterMotionIndex={0} mediaPlaybackReady={false}
+            t={key => key} onContextMenu={vi.fn()} />);
+        expect(screen.getByText("type.text")).toBeInTheDocument();
+        expect(screen.queryByText("Retained note")).not.toBeInTheDocument();
+        expect(item.getNote()).toBe("Retained note");
+    });
     it("universal clipboard renders a device icon when the remote app is unknown", () => {
         const payload = { id: 990, hash: "remote-unknown", itemType: ItemType.Text,
             content: "remote text", time: 0, previewContent: "remote text", textContent: "",
@@ -46,6 +68,20 @@ describe("clipboard card header", () => {
             t={key => key} onContextMenu={vi.fn()} />);
         expect(screen.getByTitle("clipboard.remoteSourceApp").querySelector("img"))
             .toHaveAttribute("src", "asset:///tmp/finder-macos.png");
+    });
+
+    it("keeps a legacy source icon unchanged while the panel appearance changes", async () => {
+        const { applyThemeMode } = await import("../../../src/theme");
+        const item = new Item(992, "legacy-source", ItemType.Text, "body", 0,
+            undefined, "", "", 0, "Finder", "/tmp/finder-macos.png");
+        const view = render(<ClipboardCard item={item} selected={false} simulatedHover={false}
+            refreshKey={0} searchQuery="" filterMotionIndex={0} mediaPlaybackReady={false}
+            t={key => key} onContextMenu={vi.fn()} />);
+        expect(view.container.querySelector('img[src="asset:///tmp/finder-macos.png"]'))
+            .toBeInTheDocument();
+        act(() => applyThemeMode("dark"));
+        expect(view.container.querySelector('img[src="asset:///tmp/finder-macos.png"]'))
+            .toBeInTheDocument();
     });
 
     it("does not retain a completion timer after a native drag source is unmounted", async () => {

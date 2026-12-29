@@ -66,18 +66,23 @@ for (const mac of [false, true]) {
     test(`first-run defaults, empty selection, restart and reopening (${mac ? "macOS English reduced motion" : "Windows Chinese"})`, async ({ page }) => {
         await openClipboard(page, mac);
         await showFilters(page, mac);
-        const names = mac ? ["📝 Text", "🖼️ Image", "🔗 Link", "📁 File", "🎨 Color"] : ["📝 文本", "🖼️ 图片", "🔗 链接", "📁 文件", "🎨 颜色"];
+        const names = mac ? ["Text", "Image", "Link", "File", "Color"] : ["文本", "图片", "链接", "文件", "颜色"];
+        const icons = ["file-text", "image", "link-2", "folder", "palette"];
         const switches = page.getByRole("checkbox");
         await expect(switches).toHaveCount(5);
         for (let index = 0; index < names.length; index++) {
             await expect(switches.nth(index)).toHaveAccessibleName(names[index]);
             await expect(switches.nth(index)).toBeChecked({ checked: index < 4 });
+            await expect(page.locator(`label[class*="tutorial-toggle"] svg[data-lucide-icon="${icons[index]}"]`)).toHaveCount(1);
         }
         await expect(page.getByText(mac ? "Quickly find copied content by type" : "按类型快速查找复制内容", { exact: true })).toBeVisible();
         await expect(page.locator('label[class*="tutorial-toggle"]').last()).toHaveCSS("opacity", "1");
         await page.screenshot({ path: test.info().outputPath("filters.png") });
         await expect.poll(async () => (await storedTabs(page)).map(tab => tab.name)).toEqual(names.slice(0, 4));
         await expect(headerTabs(page)).toHaveText([...(mac ? ["All", "Favorites"] : ["全部", "收藏"]), ...names.slice(0, 4)]);
+        for (const icon of icons.slice(0, 4)) {
+            await expect(page.locator(`[class*="header-tabs"] svg[data-lucide-icon="${icon}"]`)).toHaveCount(1);
+        }
         for (const name of names.slice(0, 4)) await page.getByRole("checkbox", { name, exact: true }).uncheck();
         await expect.poll(() => storedTabs(page)).toEqual([]);
 
@@ -120,8 +125,8 @@ test("first-run setup preserves delayed native filters and their custom names an
     await showFilters(page);
     await expect(headerTabs(page)).toHaveText(["全部", "收藏", "My colors", "My notes"]);
     expect((await storedTabs(page)).map(tab => tab.name)).toEqual(["My colors", "My notes"]);
-    await expect(page.getByRole("checkbox", { name: "🎨 颜色", exact: true })).toBeChecked();
-    await expect(page.getByRole("checkbox", { name: "🖼️ 图片", exact: true })).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "颜色", exact: true })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "图片", exact: true })).not.toBeChecked();
 });
 
 for (const platform of ["Windows", "macOS"]) {
@@ -137,7 +142,7 @@ for (const platform of ["Windows", "macOS"]) {
             localStorage.getItem("vpaste.onboardingFiltersInitialized.v1"),
         ]);
         const previewButton = page.getByRole("button", { name: `测试 ${platform} 向导`, exact: true });
-        const names = ["📝 文本", "🖼️ 图片", "🔗 链接", "📁 文件", "🎨 颜色"];
+        const names = ["文本", "图片", "链接", "文件", "颜色"];
         for (let run = 0; run < 2; run++) {
             await previewButton.click();
             if (platform === "macOS") await page.getByRole("button", { name: "下一步", exact: true }).click();

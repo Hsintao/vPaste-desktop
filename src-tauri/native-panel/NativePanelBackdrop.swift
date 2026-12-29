@@ -17,6 +17,22 @@ struct PanelDisplayOptions: Equatable {
 final class PanelBackdrop: NSView {
   let contentView: NSView
   private(set) var materialName = "frosted-glass"
+  static func tintAlpha(opacity: CGFloat, dark: Bool, onboarding: Bool) -> CGFloat {
+    if onboarding { return dark ? 0.90 : 0.88 }
+    let clamped = min(1, max(0, opacity))
+    return dark ? min(0.98, max(0.04, clamped)) : max(0.04, clamped * 0.92)
+  }
+
+  func setBackgroundOpacity(_ opacity: Double) {
+    tint.backgroundOpacity = CGFloat(min(1, max(0, opacity)))
+    tint.needsDisplay = true
+    #if VPASTE_LIQUID_GLASS_SDK
+      if #available(macOS 26.0, *), let glass = subviews.first as? NSGlassEffectView {
+        glass.style = tint.backgroundOpacity >= 0.75 ? .regular : .clear
+      }
+    #endif
+  }
+
   private let tint: PanelBackdropContent
   private let edge: PanelBackdropEdge
   private weak var toolbar: PanelToolbar?
@@ -27,8 +43,9 @@ final class PanelBackdrop: NSView {
   private var liquidGlass = false
 
   init(scale: CGFloat, onboarding: Bool = false, liquidGlass: Bool = PanelToolbarMaterial.liquidGlass,
-    readDisplayOptions: @escaping @MainActor () -> PanelDisplayOptions = { .system }) {
+    backgroundOpacity: Double = 0.35, readDisplayOptions: @escaping @MainActor () -> PanelDisplayOptions = { .system }) {
     tint = PanelBackdropContent(onboarding: onboarding)
+    tint.backgroundOpacity = CGFloat(min(1, max(0, backgroundOpacity)))
     contentView = tint
     edge = PanelBackdropEdge(radius: 18 * scale)
     super.init(frame: .zero)
@@ -86,7 +103,7 @@ final class PanelBackdrop: NSView {
     #if VPASTE_LIQUID_GLASS_SDK
       if liquidGlass, #available(macOS 26.0, *) {
         let glass = NSGlassEffectView()
-        glass.style = .clear
+        glass.style = tint.backgroundOpacity >= 0.75 ? .regular : .clear
         glass.cornerRadius = radius
         glass.contentView = contentView
         self.liquidGlass = true
@@ -116,6 +133,7 @@ private final class PanelBackdropContent: NSView {
   }
   override var isOpaque: Bool { reducedTransparency }
 
+  var backgroundOpacity: CGFloat = 0.35
   init(onboarding: Bool) {
     self.onboarding = onboarding
     super.init(frame: .zero)
@@ -129,9 +147,10 @@ private final class PanelBackdropContent: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let tint = reducedTransparency ? NSColor.windowBackgroundColor : PanelStyle.dark(self)
-      ? PanelStyle.rgb(0x161b22, onboarding ? 0.90 : 0.36)
-      : PanelStyle.rgb(0xf2f5f2, onboarding ? 0.88 : 0.30)
+    let dark = PanelStyle.dark(self)
+    let alpha = PanelBackdrop.tintAlpha(opacity: backgroundOpacity, dark: dark, onboarding: onboarding)
+    let tint = reducedTransparency ? NSColor.windowBackgroundColor
+      : PanelStyle.rgb(dark ? 0x161b22 : 0xf2f5f2, alpha)
     tint.setFill()
     bounds.fill(using: .sourceOver)
   }

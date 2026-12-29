@@ -65,8 +65,11 @@ final class PanelOnboardingModel: ObservableObject {
     images = state.assets.compactMapValues { NSImage(contentsOfFile: $0) }
   }
   func filterTitle(_ index: Int) -> String {
-    [PanelLanguage.text("📝 Text"), PanelLanguage.text("🖼️ Image"), PanelLanguage.text("🔗 Link"),
-      PanelLanguage.text("📁 File"), PanelLanguage.text("🎨 Color")][index]
+    [PanelLanguage.text("Text"), PanelLanguage.text("Image"), PanelLanguage.text("Link"),
+      PanelLanguage.text("File"), PanelLanguage.text("Color")][index]
+  }
+  func filterIcon(_ index: Int) -> PanelLucideIcon {
+    [.text, .image, .link, .file, .color][index]
   }
   var toolbarTabs: [PanelTab] {
     if let tabs = state.tabs { return tabs }
@@ -75,6 +78,13 @@ final class PanelOnboardingModel: ObservableObject {
     }
   }
   var shortcut: String {
+    let normalized = state.shortcut.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if normalized == "doublecommandleft" || normalized == "double_command_left" {
+      return PanelLanguage.text("Left ⌘ ×2")
+    }
+    if normalized == "doublecommandright" || normalized == "double_command_right" {
+      return PanelLanguage.text("Right ⌘ ×2")
+    }
     let labels = ["alt": "Option", "control": "Ctrl", "ctrl": "Ctrl", "shift": "Shift",
       "command": "Command", "cmd": "Command", "meta": "Command", "super": "Command",
       "win": "Command", "windows": "Command", "enter": "Enter", "return": "Enter", "escape": "Esc", "esc": "Esc"]
@@ -353,7 +363,13 @@ struct PanelOnboardingView: View {
       HStack(spacing: 10 * s) {
         ForEach(0..<5) { index in
           VStack(spacing: 10 * s) {
-            Text(filterTitle(index)).font(.system(size: 14 * s, weight: .semibold)).multilineTextAlignment(.center)
+            HStack(spacing: 6 * s) {
+              Image(nsImage: model.filterIcon(index).image(pointSize: 16 * s))
+                .renderingMode(.template)
+                .foregroundColor(.primary.opacity(0.85))
+                .accessibilityHidden(true)
+              Text(filterTitle(index)).font(.system(size: 14 * s, weight: .semibold)).multilineTextAlignment(.center)
+            }
             Toggle(filterTitle(index), isOn: Binding(get: { model.state.filters[index] }, set: {
               model.perform("toggle", ["start": index, "enabled": $0])
             })).labelsHidden().toggleStyle(SwitchToggleStyle(tint: accent)).disabled(model.busy)

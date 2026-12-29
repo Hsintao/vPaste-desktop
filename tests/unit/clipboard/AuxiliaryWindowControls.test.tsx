@@ -45,8 +45,10 @@ vi.mock("../../../src/lang", () => ({
 }));
 
 vi.mock("../../../src/theme", () => ({
+    getResolvedTheme: () => "light",
     loadAndApplyTheme: vi.fn(async () => undefined),
     setThemePreview: vi.fn(),
+    subscribeResolvedTheme: () => () => undefined,
 }));
 
 vi.mock("../../../src/update", () => ({

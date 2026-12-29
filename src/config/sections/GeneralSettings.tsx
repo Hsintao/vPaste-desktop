@@ -13,6 +13,7 @@ import { AnimatePresence, m, useMotionPreset } from "../../ui/motion";
 import OcrSettings from "./OcrSettings";
 import PanelSizeSetting from "./PanelSizeSetting";
 import PanelTransparencySetting from "./PanelTransparencySetting";
+import PanelOpacitySetting from "./PanelOpacitySetting";
 import type { PanelSizePreference } from "../panelSizePreview";
 
 const PENDING_PERMISSION_WINDOW_KEY = "vpaste.pendingOnboardingPermission.v1";
@@ -24,10 +25,12 @@ export default function GeneralSettings({
     t,
     onSave,
     onPanelSizeSaved,
+    onPanelOpacitySaved,
     onPanelTransparencySaved,
 }: SettingsSectionProps & {
     languages: LanguageOption[];
     onPanelSizeSaved?: (size: PanelSizePreference) => void;
+    onPanelOpacitySaved?: (opacity: number) => void;
     onPanelTransparencySaved?: (transparency: number) => void;
 }) {
     const [permissionStatus, setPermissionStatus] = React.useState<PermissionStatus | null>(null);
@@ -233,6 +236,7 @@ export default function GeneralSettings({
 
             <SettingsSection title={t("settings.section.personalization")}>
                     <PanelSizeSetting bridge={bridge} value={config.clipboard_panel_size} onSaved={onPanelSizeSaved} t={t} />
+                    <PanelOpacitySetting bridge={bridge} value={config.clipboard_panel_opacity} onSaved={onPanelOpacitySaved} t={t} />
                     <PanelTransparencySetting bridge={bridge} value={config.winui_panel_transparency} onSaved={onPanelTransparencySaved} t={t} />
                     <SettingsRow
                         labelId="settings-mouse-paste-label"

@@ -7,10 +7,12 @@ type MenuAction = void | Promise<void>;
 
 export type ClipboardContextMenuActions = {
     onAssignTag: (item: Item, tag: ItemTag) => MenuAction;
+    onCopyOnly: (item: Item) => MenuAction;
     onCopyColor: (value: string) => MenuAction;
     onCopyContainingFolder: (item: Item) => MenuAction;
     onCreateRecordTag: (item: Item) => MenuAction;
     onDelete: (item: Item) => MenuAction;
+    onEditNote?: (item: Item) => MenuAction;
     onEditText: (item: Item) => MenuAction;
     onViewImageText: (item: Item) => MenuAction;
     onExportImage: (item: Item) => MenuAction;
@@ -24,6 +26,7 @@ export type ClipboardContextMenuActions = {
 };
 
 type ClipboardContextMenuOptions = {
+    queueSelectionMode?: boolean;
     actions: ClipboardContextMenuActions;
     colorOptions: ColorCopyOption[];
     currentItemTags: ItemTag[];
@@ -33,6 +36,7 @@ type ClipboardContextMenuOptions = {
 
 export function buildClipboardContextMenuOptions({
     actions,
+    queueSelectionMode,
     colorOptions,
     currentItemTags,
     item,
@@ -54,6 +58,13 @@ export function buildClipboardContextMenuOptions({
             action: () => actions.onToggleFavorite(item),
         },
     ];
+
+    if (item.isFavorite() && actions.onEditNote) {
+        options.push({
+            label: item.getNote().trim() ? t("menu.editNote") : t("menu.addNote"),
+            action: () => actions.onEditNote?.(item),
+        });
+    }
 
     if (isEditableTextItem(item)) {
         options.splice(1, 0, { label: t("menu.editText"), action: () => actions.onEditText(item) });
@@ -137,6 +148,10 @@ export function buildClipboardContextMenuOptions({
             label: t("menu.pastePlainText"),
             action: () => actions.onPastePlainText(item),
         });
+    }
+
+    if (!queueSelectionMode) {
+        options.push({ label: t("menu.copyOnly"), action: () => actions.onCopyOnly(item) });
     }
 
     options.push({

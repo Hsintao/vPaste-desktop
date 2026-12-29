@@ -5,6 +5,7 @@ import {
     buildTutorialFilterTabs,
     buildTutorialPermissions,
     initializeTutorialFilterTabs,
+    resolveTutorialTabPresentation,
     tutorialFilterTabId,
     updateTutorialFilterTabs,
 } from "../../../src/clipboard/clipboardTutorial";
@@ -66,7 +67,7 @@ describe("clipboard tutorial model", () => {
 
         expect(enabled).toEqual([{
             id: "tutorial-filter-image",
-            name: "🖼️ translated:type.image",
+            name: "translated:type.image",
             filter: {
                 appSource: "",
                 appSources: [],
@@ -96,11 +97,11 @@ describe("clipboard tutorial model", () => {
         const customTabs = updateTutorialFilterTabs([], "link", true, t);
 
         expect(buildTutorialFilterTabs(customTabs, t)).toEqual([
-            { id: "text", name: "📝 translated:type.text", enabled: false },
-            { id: "image", name: "🖼️ translated:type.image", enabled: false },
-            { id: "link", name: "🔗 translated:type.link", enabled: true },
-            { id: "file", name: "📁 translated:type.file", enabled: false },
-            { id: "color", name: "🎨 translated:type.color", enabled: false },
+            { id: "text", name: "translated:type.text", enabled: false },
+            { id: "image", name: "translated:type.image", enabled: false },
+            { id: "link", name: "translated:type.link", enabled: true },
+            { id: "file", name: "translated:type.file", enabled: false },
+            { id: "color", name: "translated:type.color", enabled: false },
         ]);
         expect(buildTutorialPermissions({
             background: { done: true, needs_settings: false },
@@ -121,5 +122,28 @@ describe("clipboard tutorial model", () => {
                 actionLabel: "translated:tutorial.permission.openSettings",
             },
         ]);
+    });
+
+    it("resolves Lucide icon presentation for clean, legacy-emoji, renamed, and custom tabs", () => {
+        expect(resolveTutorialTabPresentation("tutorial-filter-text", "文本"))
+            .toEqual({ filterId: "text", label: "文本" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-text", "📝 文本"))
+            .toEqual({ filterId: "text", label: "文本" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-image", "🖼️ 图片"))
+            .toEqual({ filterId: "image", label: "图片" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-image", "🖼 图片"))
+            .toEqual({ filterId: "image", label: "图片" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-link", "🔗 链接"))
+            .toEqual({ filterId: "link", label: "链接" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-file", "📁 文件"))
+            .toEqual({ filterId: "file", label: "文件" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-color", "🎨 颜色"))
+            .toEqual({ filterId: "color", label: "颜色" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-text", "My notes"))
+            .toEqual({ filterId: "text", label: "My notes" });
+        expect(resolveTutorialTabPresentation("tutorial-filter-text", "📌 文本"))
+            .toEqual({ filterId: null, label: "📌 文本" });
+        expect(resolveTutorialTabPresentation("custom-tab-1", "📝 Text"))
+            .toEqual({ filterId: null, label: "📝 Text" });
     });
 });

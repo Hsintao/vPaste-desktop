@@ -227,9 +227,8 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
       trackingNumber: 0, userData: nil))
     view.mouseEntered(with: event)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.20))
-    XCTAssertNotNil(scroll.layer?.mask, "Hover must wait before running the scroll step")
-    runMainLoop(atLeast: 0.26) { scroll.layer?.mask == nil }
-    XCTAssertNil(scroll.layer?.mask, "The bottom of the existing hover scroll has no hidden line")
+    XCTAssertEqual(scroll.contentView.bounds.minY, height - scroll.contentView.bounds.height, accuracy: 1)
+    XCTAssertNil(scroll.layer?.mask, "The bottom of the fixed preview has no hidden line")
     view.mouseExited(with: event)
     XCTAssertNotNil(scroll.layer?.mask)
     text.string = "Shortened"
@@ -353,6 +352,69 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
     view.mouseUp(with: try mouse(.leftMouseUp, x: 30))
     XCTAssertTrue(NSCursor.current === NSCursor.openHand)
     XCTAssertEqual(activated, 0, "A drag must not also trigger the paste click")
+  }
+
+  func testCardHoverDoesNotAutoScrollTextWhilePreservingHoverCallbacks() throws {
+    _ = NSApplication.shared
+    let richLines = (1...24).map { "Line \($0) Antigravity Tools.app" }.joined(separator: "\n")
+    let richCard = PanelCard(
+      hash: "hover-rich", itemType: "Text", text: richLines, source: "Antigravity",
+      sourceIcon: "", remote: false, time: 0, color: "", favorite: false, tags: [], assetPath: "",
+      animationPath: "", dimensions: "", mediaWidth: 0, mediaHeight: 0, displayTitle: "",
+      displaySubtitle: "", displaySymbol: "", fileFormat: "", isGif: false,
+      rich: [
+        PanelBlock(
+          runs: [
+            PanelRun(
+              text: richLines, bold: false, italic: false, underline: false, mono: true,
+              color: "", background: "", size: 13, image: "")
+          ],
+          rows: [])
+      ])
+    let plainCard = PanelCard(
+      hash: "hover-plain", itemType: "Text", text: richLines, source: "Notes",
+      sourceIcon: "", remote: false, time: 0, color: "", favorite: false, tags: [], assetPath: "",
+      animationPath: "", dimensions: "", mediaWidth: 0, mediaHeight: 0, displayTitle: "",
+      displaySubtitle: "", displaySymbol: "", fileFormat: "", isGif: false, rich: [])
+
+    let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+      with: .mouseEntered, location: NSPoint(x: 40, y: 80), modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+    let exit = try XCTUnwrap(NSEvent.enterExitEvent(
+      with: .mouseExited, location: NSPoint(x: 40, y: 80), modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 2, trackingNumber: 1, userData: nil))
+
+    for card in [richCard, plainCard] {
+      let view = PanelCardView(frame: NSRect(x: 0, y: 0, width: 220, height: 230))
+      view.configure(card, placeholder: "", media: PanelMedia(), scale: 1,
+        query: "", selected: false)
+      view.needsLayout = true
+      view.layoutSubtreeIfNeeded()
+      defer { view.releaseContent() }
+
+      let textScroll = try XCTUnwrap(descendants(of: view).first { $0 is NSScrollView } as? NSScrollView)
+      var entered = 0
+      var left = 0
+      view.hoverEntered = { entered += 1 }
+      view.hoverLeft = { left += 1 }
+
+      view.mouseEntered(with: enter)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+      XCTAssertEqual(entered, 1, "Hovering a card must still notify hoverEntered")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01,
+        "Hovering overflowing text must not auto-scroll the card viewport")
+
+      view.mouseExited(with: exit)
+      XCTAssertEqual(left, 1, "Leaving a card must still notify hoverLeft")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01)
+
+      view.queueSelectionMode = true
+      view.mouseEntered(with: enter)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      XCTAssertEqual(entered, 1, "Queue selection mode must still suppress hoverEntered")
+      XCTAssertEqual(textScroll.contentView.bounds.origin.y, 0, accuracy: 0.01)
+    }
   }
 
   func testFilterEntryMotionUsesWebViewSpringAndStagger() throws {
@@ -493,6 +555,16 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
   func testCardSurfaceKeepsTextReadableOverVariableGlass() {
     XCTAssertGreaterThanOrEqual(PanelStyle.cardSurface(false).alphaComponent, 0.98)
     XCTAssertGreaterThanOrEqual(PanelStyle.cardSurface(true).alphaComponent, 0.99)
+  }
+
+  func testCardSurfaceUsesSoftGreyLightCanvasAndPreservesDarkCanvas() throws {
+    let light = try XCTUnwrap(PanelStyle.cardSurface(false).usingColorSpace(.sRGB))
+    XCTAssertEqual(light.redComponent, 211.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.greenComponent, 212.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.blueComponent, 211.0 / 255.0, accuracy: 0.001)
+    XCTAssertEqual(light.alphaComponent, 1, accuracy: 0.001)
+    let dark = PanelStyle.cardSurface(true)
+    XCTAssertGreaterThanOrEqual(dark.alphaComponent, 0.99)
   }
 
   func testVerticalWheelWithHorizontalNoiseBrowsesTheRow() {
@@ -740,6 +812,31 @@ final class NativePanelWindowBehaviorTests: XCTestCase {
     XCTAssertEqual(surface.frame, root.bounds)
     XCTAssertEqual(root.frame.origin, .zero)
     surface.layer?.removeAllAnimations()
+  }
+
+  func testPanelGeometryMatchesAlignedCardAndHeaderProportions() {
+    XCTAssertEqual(PanelStyle.headerHeight, 44)
+    XCTAssertEqual(PanelStyle.cardWidth, 260)
+    XCTAssertEqual(PanelStyle.cardHeight, 262)
+    XCTAssertEqual(PanelStyle.cardGap, 10)
+    XCTAssertEqual(PanelStyle.cardInset, 10)
+    XCTAssertEqual(PanelStyle.cardPadding, 9)
+    XCTAssertEqual(
+      PanelStyle.headerHeight + PanelStyle.cardPadding * 2 + PanelStyle.cardHeight,
+      324)
+
+    for scale: CGFloat in [0.8, 0.9, 1.0] {
+      let layout = PanelListLayout()
+      layout.cardWidth = PanelStyle.cardWidth * scale
+      layout.gap = PanelStyle.cardGap * scale
+      layout.inset = PanelStyle.cardInset * scale
+      layout.verticalInset = PanelStyle.cardPadding * scale
+      layout.maximumCardHeight = PanelStyle.cardHeight * scale
+      layout.viewportSize = NSSize(
+        width: 1440,
+        height: (324 - PanelStyle.headerHeight) * scale)
+      XCTAssertEqual(layout.cardHeight, PanelStyle.cardHeight * scale, accuracy: 0.001)
+    }
   }
 
   func testLinkCardRemovesMediaAreaWhenLinkAutoPreviewIsDisabled() {

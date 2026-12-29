@@ -50,6 +50,7 @@ import {
 } from "./clipboardSearch";
 import ClipboardCard from "./ClipboardCard";
 import { releaseHistoryMediaResources } from "./ClipboardCardPreview";
+import { cardStride, clipboardViewport, defaultCardLayout } from "./clipboardViewport";
 import { ClipboardVirtualList, type ClipboardVirtualListHandle } from "./ClipboardVirtualList";
 import { ClipboardResultsSurface } from "./ClipboardResultsSurface";
 import {
@@ -87,6 +88,7 @@ import {
 import { useClipboardListInteractions } from "./useClipboardListInteractions";
 import { useClipboardAltHints } from "./useClipboardAltHints";
 import {
+    applyClipboardPanelOpacity,
     clampRetainedScrollLeft,
     loadClipboardBehaviorConfig,
     requestClipboardHide,
@@ -152,6 +154,7 @@ const TAG_CREATE_CHOICE_HEIGHT = 142;
 const TutorialOverlay = React.lazy(() => import("./TutorialOverlay"));
 const ClipboardContextMenus = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.ClipboardContextMenus })));
 const DeleteConfirmDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.DeleteConfirmDialog })));
+const FavoriteNoteDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.FavoriteNoteDialog })));
 const UpdateConfirmDialog = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.UpdateConfirmDialog })));
 const TabContextMenu = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.TabContextMenu })));
 const TagCreateChoicePopover = React.lazy(() => import("./ClipboardOverlays").then(module => ({ default: module.TagCreateChoicePopover })));
@@ -216,6 +219,8 @@ export default function Clipboard() {
     const [tagCreateChoice, setTagCreateChoice] = useState<TagCreateChoiceState>(null);
     const [deleteConfirmTab, setDeleteConfirmTab] = useState<CustomTab | null>(null);
     const [deleteConfirmRecordTag, setDeleteConfirmRecordTag] = useState<ItemTag | null>(null);
+    const [noteEditorItem, setNoteEditorItem] = useState<Item | null>(null);
+    const [noteEditorSaving, setNoteEditorSaving] = useState(false);
     const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
     const updateDialogOpenedRef = useRef(false);
     updateDialogOpenedRef.current ||= updateConfirmOpen;
@@ -253,6 +258,24 @@ export default function Clipboard() {
             .catch(e => error(`Failed to detect developer mode: ${e}`));
     }, []);
 
+    useEffect(() => {
+        const header = headerRef.current;
+        const actions = header?.lastElementChild;
+        if (!header || !(actions instanceof HTMLElement)) return;
+        const syncActionsSpace = () => {
+            const width = actions.getBoundingClientRect().width;
+            header.style.setProperty(
+                "--clipboard-header-actions-space",
+                `${width > 0 ? Math.ceil(width) + 10 : 0}px`,
+            );
+        };
+        syncActionsSpace();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(syncActionsSpace);
+        observer.observe(actions);
+        return () => observer.disconnect();
+    }, []);
+
     const [animationState, setAnimationState] = useState<'hidden' | 'parked' | 'entering' | 'entered' | 'exiting'>('entered');
     const [linkAutoPreview, setLinkAutoPreview] = useState(true);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -265,6 +288,7 @@ export default function Clipboard() {
     const retainedScrollLeftRef = useRef(0);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const addTabButtonRef = useRef<HTMLButtonElement>(null);
+    const headerRef = useRef<HTMLDivElement>(null);
     const toastTimerRef = useRef<number | null>(null);
     const scrollRefreshTimerRef = useRef<number | null>(null);
     const loadMoreCheckFrameRef = useRef<number | null>(null);
@@ -992,9 +1016,9 @@ export default function Clipboard() {
             }
             const left = resetPosition ? 0 : (cardsContainerRef.current?.scrollLeft ?? retainedScrollLeftRef.current);
             const width = cardsContainerRef.current?.clientWidth ?? window.innerWidth;
-            const start = Math.max(0, Math.floor(Math.max(0, left - 24) / 236) - 2);
+            const start = Math.max(0, Math.floor(Math.max(0, left - defaultCardLayout.gridLeft) / cardStride) - 2);
             releaseHistoryMediaResources();
-            const ready = await historyStore.open({ keywords: tagSearch.keywords, label }, { start, end: start + Math.ceil(width / 236) + 5 });
+            const ready = await historyStore.open({ keywords: tagSearch.keywords, label }, { start, end: start + Math.ceil(width / cardStride) + 5 });
             if (!ready || requestSeq !== searchRequestSeqRef.current || !(options.isCurrent?.() ?? true)) return false;
             const items = historyStore.residentItems();
             resourceEpochRef.current = historyStore.resourceEpoch;
@@ -1014,7 +1038,11 @@ export default function Clipboard() {
             setFilterMotionRequest(shouldAnimateFilteredResults
                 ? {
                     requestSeq,
-                    hashes: items.map(item => item.getHash() as string),
+                    // Offscreen payloads are prefetched. They must not start the filter
+                    // slide when keyboard navigation later mounts their cards.
+                    hashes: items.slice(0, clipboardViewport({
+                        ...defaultCardLayout, scrollLeft: 0, viewportWidth: width, count: items.length,
+                    }).end).map(item => item.getHash() as string),
                 }
                 : null);
             setPage(new ClipboardPage(items, 0, historyStore.knownCount,
@@ -1024,7 +1052,7 @@ export default function Clipboard() {
             const selectedIndex = historyStore.indexOf(selectedRef.current);
             if ((!historyStore.hasMore && historyStore.knownCount === 0) || (!options.preserveSelection && (options.selectFirst || !sameQuery || !selectedRef.current
                 || (!historyStore.hasMore && selectedLogicalIndexRef.current >= historyStore.knownCount)
-                || (selectedIndex < 0 && selectedLogicalIndexRef.current >= start && selectedLogicalIndexRef.current < start + Math.ceil(width / 236) + 5)))) {
+                || (selectedIndex < 0 && selectedLogicalIndexRef.current >= start && selectedLogicalIndexRef.current < start + Math.ceil(width / cardStride) + 5)))) {
                 const first = items[0];
                 const firstHash = first?.getHash() ?? "";
                 selectedLogicalIndexRef.current = first ? historyStore.indexOf(firstHash) : 0;
@@ -1101,6 +1129,7 @@ export default function Clipboard() {
     const applyRuntimeBehaviorPreferences = (
         preferences: ClipboardShowPreferences,
     ) => {
+        applyClipboardPanelOpacity(preferences.panelOpacity);
         pasteAsTextShortcutRef.current = preferences.pasteAsTextShortcut;
         quickInputEnabledRef.current = preferences.quickInputEnabled;
         if (!quickInputEnabledRef.current) {
@@ -1185,6 +1214,9 @@ export default function Clipboard() {
                 retainLastPositionRef.current = preferences.retainLastPosition;
                 applyRuntimeBehaviorPreferences(preferences);
             },
+            onPanelOpacityChanged: opacity => {
+                applyClipboardPanelOpacity(opacity);
+            },
             onWindowShow: payload => {
                 hideRequestRef.current += 1;
                 mainWindowActiveRef.current = true;
@@ -1249,6 +1281,7 @@ export default function Clipboard() {
                 navigationRunningRef.current = false;
                 navigationTargetRef.current = null;
                 setContextMenu(null);
+                setNoteEditorItem(null);
                 setFilterMotionRequest(null);
                 hoverPreviewRef.current?.cancel();
                 // Keep only the already bounded viewport; a fresh show still
@@ -1271,6 +1304,7 @@ export default function Clipboard() {
                 pageListRef.current = [];
                 setPage(new ClipboardPage([], 0));
                 setContextMenu(null);
+                setNoteEditorItem(null);
                 setFilterMotionRequest(null);
                 hoverPreviewRef.current?.cancel();
                 setAnimationState("hidden");
@@ -1767,7 +1801,7 @@ export default function Clipboard() {
 
     const pointerSelectionAllowed = () => !tutorialActiveRef.current && !queueSelectionMode && !isSearchComposing && !isSearching
         && !historyRefreshingRef.current && !showGateRef.current!.pending
-        && !contextMenu && !tabContextMenu && !tagCreateChoice && !deleteConfirmTab && !deleteConfirmRecordTag
+        && !contextMenu && !tabContextMenu && !tagCreateChoice && !deleteConfirmTab && !deleteConfirmRecordTag && !noteEditorItem
         && !updateConfirmOpen && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]');
     hoverAllowedRef.current = () => Boolean(clipboardBehaviorConfigRef.current?.hover_preview_enabled)
         && pointerSelectionAllowed();
@@ -1913,6 +1947,35 @@ export default function Clipboard() {
         catch (reason) { showToast(t("editor.failed", { error: String(reason) }), "error"); }
     }
 
+    const openFavoriteNoteEditor = (item: Item) => {
+        if (!item.isFavorite()) return;
+        setContextMenu(null);
+        setNoteEditorItem(item);
+    };
+
+    const saveFavoriteNote = async (item: Item, note: string) => {
+        if (noteEditorSaving) return;
+        setNoteEditorSaving(true);
+        try {
+            const saved = await invoke<string>("set_item_note", { hash: item.getHash(), note });
+            setNoteEditorItem(null);
+            setPage(page => {
+                const nextList = page.list.map(candidate =>
+                    candidate.getHash() === item.getHash() ? candidate.withNote(saved) : candidate,
+                );
+                pageListRef.current = nextList;
+                return new ClipboardPage(nextList, page.consumed, page.logicalCount, page.indices);
+            });
+            showToast(saved ? t("clipboard.noteSaved") : t("clipboard.noteCleared"));
+            await fetchHistory();
+        } catch (actionError) {
+            error(`Failed to save favorite note: ${actionError}`);
+            showToast(t("clipboard.actionFailed", { error: String(actionError) }), "error");
+        } finally {
+            setNoteEditorSaving(false);
+        }
+    };
+
     const buildContextMenuOptions = (
         item: Item,
         currentItemTags: ItemTag[] = itemTags,
@@ -1920,10 +1983,21 @@ export default function Clipboard() {
     ) => buildClipboardContextMenuOptions({
         actions: {
             onAssignTag: assignExistingTag,
+            onCopyOnly: async item => {
+                setContextMenu(null);
+                hoverPreviewRef.current?.cancel();
+                try {
+                    await invoke("copy_history_record", { hash: item.getHash(), plainText: false });
+                    showToast(t("clipboard.copied"));
+                } catch (error) {
+                    showToast(t("clipboard.actionFailed", { error: String(error) }), "error");
+                }
+            },
             onCopyColor: copyColorValue,
             onCopyContainingFolder: copyContainingFolderPath,
             onCreateRecordTag: openRecordTagCreateEditorForItem,
             onDelete: deleteClipboardItem,
+            onEditNote: openFavoriteNoteEditor,
             onEditText: openTextEditor,
             onViewImageText: async item => {
                 setContextMenu(null);
@@ -1941,6 +2015,7 @@ export default function Clipboard() {
             onToggleFavorite: toggleFavorite,
             onTogglePin: togglePin,
         },
+        queueSelectionMode,
         colorOptions,
         currentItemTags,
         item,
@@ -2063,7 +2138,7 @@ export default function Clipboard() {
         t,
     );
     const tutorialFilters = buildTutorialFilterTabs(tutorialPreviewTabs ?? customTabs, t);
-    const tutorialShortcutText = formatShortcutLabel(mainShortcut, tutorialPlatform === "mac");
+    const tutorialShortcutText = formatShortcutLabel(mainShortcut, tutorialPlatform === "mac", t);
 
     const contextMenuOptions = contextMenu
         ? buildContextMenuOptions(contextMenu.item, contextMenu.itemTags, contextMenu.colorOptions)
@@ -2123,108 +2198,113 @@ export default function Clipboard() {
                 )}
             </AnimatePresence>
             {/* Header */}
-            <div className={classes(styles, "clipboard-header")}>
-                {tutorialActive ? (
-                    <div className={classes(styles, "tutorial-header-spacer")} />
-                ) : (
-                    <div
-                        className={classes(styles, `search-box ${searchOpen || searchWord ? 'open' : ''}`)}
-                        data-testid="clipboard-search-layout"
-                    >
-                        <ToolbarIconButton
-                            className={classes(styles, "search-button")}
-                            label={t("common.search")}
-                            onClick={focusSearchInput}
-                        >
-                            <SearchIcon className={classes(styles, "search-icon")} fontSize="inherit" />
-                        </ToolbarIconButton>
-                        <AnimatePresence mode="wait" initial={false}>
-                            {(searchOpen || searchWord) && (
-                                <m.div
-                                    key="clipboard-search-input"
-                                    className={classes(styles, "search-input-motion")}
-                                    variants={fadeMotion}
-                                    initial="initial"
-                                    animate="animate"
-                                    exit="exit"
+            <div ref={headerRef} className={classes(styles, "clipboard-header")}>
+                <div className={classes(styles, "header-leading-balance")} aria-hidden="true" />
+                <div className={classes(styles, "header-nav-wrap")}>
+                    <div className={classes(styles, "header-nav")} data-testid="clipboard-header-nav">
+                        {tutorialActive ? (
+                            <div className={classes(styles, "tutorial-header-spacer")} />
+                        ) : (
+                            <div
+                                className={classes(styles, `search-box ${searchOpen || searchWord ? 'open' : ''}`)}
+                                data-testid="clipboard-search-layout"
+                            >
+                                <ToolbarIconButton
+                                    className={classes(styles, "search-button")}
+                                    label={t("common.search")}
+                                    onClick={focusSearchInput}
                                 >
-                                    <InputBase
-                                        inputRef={searchInputRef}
-                                        className={classes(styles, "search-input")}
-                                        inputProps={{
-                                            "aria-label": t("common.search"),
-                                            className: classes(styles, "search-input-field"),
-                                        }}
-                                        placeholder={t("common.search")}
-                                        value={searchWord as string}
-                                        onChange={handleSearchChange}
-                                        onCompositionStart={() => setIsSearchComposing(true)}
-                                        onCompositionEnd={(event) => {
-                                            setSearchWord((event.target as HTMLInputElement).value);
-                                            setIsSearchComposing(false);
-                                        }}
-                                        onBlur={() => {
-                                            if (!searchWord) {
-                                                setSearchOpen(false);
-                                            }
-                                        }}
-                                    />
-                                </m.div>
-                            )}
-                        </AnimatePresence>
+                                    <SearchIcon className={classes(styles, "search-icon")} fontSize="inherit" />
+                                </ToolbarIconButton>
+                                <AnimatePresence mode="wait" initial={false}>
+                                    {(searchOpen || searchWord) && (
+                                        <m.div
+                                            key="clipboard-search-input"
+                                            className={classes(styles, "search-input-motion")}
+                                            variants={fadeMotion}
+                                            initial="initial"
+                                            animate="animate"
+                                            exit="exit"
+                                        >
+                                            <InputBase
+                                                inputRef={searchInputRef}
+                                                className={classes(styles, "search-input")}
+                                                inputProps={{
+                                                    "aria-label": t("common.search"),
+                                                    className: classes(styles, "search-input-field"),
+                                                }}
+                                                placeholder={t("common.search")}
+                                                value={searchWord as string}
+                                                onChange={handleSearchChange}
+                                                onCompositionStart={() => setIsSearchComposing(true)}
+                                                onCompositionEnd={(event) => {
+                                                    setSearchWord((event.target as HTMLInputElement).value);
+                                                    setIsSearchComposing(false);
+                                                }}
+                                                onBlur={() => {
+                                                    if (!searchWord) {
+                                                        setSearchOpen(false);
+                                                    }
+                                                }}
+                                            />
+                                        </m.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
+                        )}
+                        <ClipboardTabBar
+                            activeTab={activeTab}
+                            dynamicTabs={tutorialPreviewTabs === null ? dynamicTabs : orderedDynamicTabs(tutorialPreviewTabs, [], [])}
+                            draggingTabId={draggingTabId}
+                            tutorialActive={tutorialActive}
+                            altHintsVisible={altHintsVisible}
+                            addButtonRef={addTabButtonRef}
+                            t={t}
+                            onSelectTab={tab => {
+                                showGateRef.current!.cancel();
+                                setActiveTab(tab);
+                            }}
+                            onBlockedNavigation={blockTutorialNavigation}
+                            onEditTab={(entry, anchor) => {
+                                if (entry.kind === "filter") {
+                                    openEditTabEditor(entry.tab, anchor);
+                                } else {
+                                    openEditRecordTagEditor(entry.tag, anchor);
+                                }
+                            }}
+                            onOpenContextMenu={(entry, clientX, clientY) => {
+                                setContextMenu(null);
+                                const position = floatingPositionFromClick(
+                                    clientX,
+                                    clientY,
+                                    TAB_CONTEXT_MENU_WIDTH,
+                                    contextMenuHeight(2),
+                                );
+                                setTabContextMenu(entry.kind === "filter"
+                                    ? {
+                                        kind: "filter",
+                                        tab: entry.tab,
+                                        x: position.x,
+                                        y: position.y,
+                                        originX: clientX,
+                                        originY: clientY,
+                                    }
+                                    : {
+                                        kind: "record",
+                                        tag: entry.tag,
+                                        x: position.x,
+                                        y: position.y,
+                                        originX: clientX,
+                                        originY: clientY,
+                                    });
+                            }}
+                            onDragStart={setDraggingTabId}
+                            onDragEnd={() => setDraggingTabId("")}
+                            onDrop={handleTabDrop}
+                            onAdd={openTagCreateChoice}
+                        />
                     </div>
-                )}
-                <ClipboardTabBar
-                    activeTab={activeTab}
-                    dynamicTabs={tutorialPreviewTabs === null ? dynamicTabs : orderedDynamicTabs(tutorialPreviewTabs, [], [])}
-                    draggingTabId={draggingTabId}
-                    tutorialActive={tutorialActive}
-                    altHintsVisible={altHintsVisible}
-                    addButtonRef={addTabButtonRef}
-                    t={t}
-                    onSelectTab={tab => {
-                        showGateRef.current!.cancel();
-                        setActiveTab(tab);
-                    }}
-                    onBlockedNavigation={blockTutorialNavigation}
-                    onEditTab={(entry, anchor) => {
-                        if (entry.kind === "filter") {
-                            openEditTabEditor(entry.tab, anchor);
-                        } else {
-                            openEditRecordTagEditor(entry.tag, anchor);
-                        }
-                    }}
-                    onOpenContextMenu={(entry, clientX, clientY) => {
-                        setContextMenu(null);
-                        const position = floatingPositionFromClick(
-                            clientX,
-                            clientY,
-                            TAB_CONTEXT_MENU_WIDTH,
-                            contextMenuHeight(2),
-                        );
-                        setTabContextMenu(entry.kind === "filter"
-                            ? {
-                                kind: "filter",
-                                tab: entry.tab,
-                                x: position.x,
-                                y: position.y,
-                                originX: clientX,
-                                originY: clientY,
-                            }
-                            : {
-                                kind: "record",
-                                tag: entry.tag,
-                                x: position.x,
-                                y: position.y,
-                                originX: clientX,
-                                originY: clientY,
-                            });
-                    }}
-                    onDragStart={setDraggingTabId}
-                    onDragEnd={() => setDraggingTabId("")}
-                    onDrop={handleTabDrop}
-                    onAdd={openTagCreateChoice}
-                />
+                </div>
                 <ClipboardHeaderActions
                     isMac={isMacPlatform()}
                     tutorialActive={tutorialActive}
@@ -2544,6 +2624,15 @@ export default function Clipboard() {
                     confirmLabel={t("tabs.delete")}
                     onCancel={() => setDeleteConfirmRecordTag(null)}
                     onConfirm={() => void deleteRecordTag(deleteConfirmRecordTag)}
+                />
+            )}
+            {noteEditorItem && (
+                <FavoriteNoteDialog
+                    item={noteEditorItem}
+                    t={t}
+                    saving={noteEditorSaving}
+                    onCancel={() => setNoteEditorItem(null)}
+                    onSave={note => void saveFavoriteNote(noteEditorItem, note)}
                 />
             )}
             </React.Suspense>

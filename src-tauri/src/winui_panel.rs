@@ -1228,9 +1228,13 @@ fn hide_on_ui_thread() -> Result<(), String> {
     check_hresult("hide", unsafe { (panel.hide)() })
 }
 
-fn apply_behavior() -> Result<(), String> {
-    let bytes = serde_json::to_vec(&behavior::from_config(&crate::config::get()))
-        .map_err(|error| error.to_string())?;
+pub(crate) fn apply_behavior() -> Result<(), String> {
+    let config = crate::config::get();
+    let bytes = serde_json::to_vec(&behavior::from_config_with_opacity(
+        &config,
+        crate::panel_opacity::current(),
+    ))
+    .map_err(|error| error.to_string())?;
     let panel = api()?;
     // SAFETY: synchronous send; the native handler consumes this buffer before
     // returning, so showing cannot overtake a queued preferences update.
@@ -1610,6 +1614,7 @@ unsafe extern "C" fn panel_request(input: *const u8, length: usize) {
                 actions::dispatch(app.clone(), op.clone(), request.hash, request.argument).await
             }
             "favorite" => update_favorite(app.clone(), request.hash, request.favorite).await,
+            "setNote" => update_note(request.hash, request.argument).await,
             "pin" => update_pin(app.clone(), request.hash, request.pinned).await,
             "delete" => delete_history_item(request.hash, request.record_id).await,
             "undoDelete" => undo_history_removal(request.removal_undo).await,
@@ -1707,6 +1712,7 @@ fn history_summary(item: crate::history_views::HistoryRef) -> serde_json::Value 
         "favorite": item.label & 1 != 0,
         "pinned": item.pinned,
         "pinnedAt": item.pinned_at,
+        "note": item.note,
         "tags": item.tags,
         "isRichText": item.is_rich_text,
         "linkResource": item.link_resource,
@@ -1926,6 +1932,14 @@ async fn update_favorite(
         return Err("Clipboard item was not found".to_string());
     }
     Ok(json!({ "favorite": favorite }))
+}
+
+async fn update_note(hash: String, note: String) -> Result<serde_json::Value, String> {
+    let saved =
+        tauri::async_runtime::spawn_blocking(move || crate::clipboard::set_note(&hash, &note))
+            .await
+            .map_err(|error| error.to_string())??;
+    Ok(json!({ "note": saved }))
 }
 
 async fn update_pin(
@@ -2489,6 +2503,7 @@ mod tests {
                 label: 1,
                 pinned: false,
                 pinned_at: 0,
+                note: String::new(),
                 tags: vec![crate::clipboard::item::ItemTag {
                     id: 7,
                     name: "Work".into(),
@@ -2865,6 +2880,7 @@ mod tests {
             label: 0,
             pinned: false,
             pinned_at: 0,
+            note: String::new(),
             tags: vec![],
             app_source: "Browser".into(),
             app_icon_path: String::new(),
@@ -2902,6 +2918,7 @@ mod tests {
                 label: 0,
                 pinned: false,
                 pinned_at: 0,
+                note: String::new(),
                 tags: vec![],
                 app_source: "Code.exe".into(),
                 app_icon_path: String::new(),
@@ -2993,6 +3010,7 @@ mod tests {
             label: 0,
             pinned: false,
             pinned_at: 0,
+            note: String::new(),
             tags: Vec::new(),
         };
         resources.test_enqueue_links(&[make_link(1), make_link(2)]);
@@ -3087,6 +3105,7 @@ mod tests {
             label: 0,
             pinned: false,
             pinned_at: 0,
+            note: String::new(),
             tags: Vec::new(),
         };
 
@@ -3262,6 +3281,7 @@ mod tests {
             label: 0,
             pinned: true,
             pinned_at: 9999,
+            note: String::new(),
             tags: vec![],
             app_source: "Notes".into(),
             app_icon_path: String::new(),
@@ -3282,6 +3302,7 @@ mod tests {
             crate::clipboard::item::HistoryCursor {
                 pinned: true,
                 pinned_at: 9999,
+                note: String::new(),
                 time: 1000,
                 id: 50,
             },

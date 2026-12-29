@@ -178,11 +178,13 @@ struct PanelFilterChoice: Equatable {
   let title: String
   let emoji: String
   let symbol: String
-  // Fixed tabs carry a symbol. Dynamic tabs show their stored name, which
-  // already includes any emoji prefix; `record` marks a record tag.
+  // Fixed tabs carry a symbol. Tutorial filter tabs carry a Lucide vector icon;
+  // other dynamic tabs show their stored name, and `record` marks a record tag.
+  var lucideIcon: PanelLucideIcon? = nil
   var record = false
   var id = ""
   var isFixed: Bool { !symbol.isEmpty }
+  var hasLeadingIcon: Bool { isFixed || lucideIcon != nil }
   var label: String { emoji.isEmpty ? title : "\(emoji) \(title)" }
   // Option-A and Option-F select the fixed tabs; dynamic tabs have no shortcut.
   var shortcutHint: String? { !isFixed ? nil : symbol == "star" ? "F" : "A" }
@@ -193,7 +195,7 @@ struct PanelFilterChoice: Equatable {
     ]).width
     // 固定标签使用对称 10/10px 内边距（17px 图标槽 + 5px 间距 + 20px 左右内边距 = 42px），
     // 不再为不存在的 A/F 徽章预留额外右侧空白。
-    let extra: CGFloat = (isFixed ? 42 : 20) * scale
+    let extra: CGFloat = (hasLeadingIcon ? 42 : 20) * scale
     // .tab-item.record has a 74px minimum width in the WebView.
     let minimum: CGFloat = record ? 74 : 58
     return min(128 * scale, max(minimum * scale, text + extra))
@@ -203,6 +205,7 @@ struct PanelFilterChoice: Equatable {
 extension PanelFilterChoice {
   @MainActor
   func icon(scale: CGFloat, selected: Bool) -> NSImage? {
+    if let lucideIcon { return lucideIcon.image(pointSize: 15 * scale) }
     guard isFixed else { return nil }
     let base = symbol == "star" ? "star" : "square.grid.3x3"
     let name = selected ? base + ".fill" : base
@@ -479,8 +482,13 @@ final class PanelToolbarState: ObservableObject {
   func addTab() { if interactive { onAddTab?() } }
   func setTabs(_ tabs: [PanelTab]) {
     let id = choices.indices.contains(selected) ? choices[selected].id : ""
-    let next = fixedChoices + tabs.map {
-      PanelFilterChoice(title: $0.name, emoji: "", symbol: "", record: $0.record, id: $0.id)
+    let next = fixedChoices + tabs.map { tab in
+      let resolved = tab.record
+        ? (icon: nil as PanelLucideIcon?, title: tab.name)
+        : PanelLucideIcon.resolve(tabID: tab.id, name: tab.name)
+      return PanelFilterChoice(
+        title: resolved.title, emoji: "", symbol: "", lucideIcon: resolved.icon,
+        record: tab.record, id: tab.id)
     }
     cancelTabDrag?(next != choices)
     dragging(nil)
@@ -667,9 +675,13 @@ struct PanelToolbarView: View {
     let fieldWidth = min(276 * s, max(100 * s,
       size.width - 2 * pad - developerWidth - undoWidth - updateWidth - 3 * button - 4 * gap - 68 * s))
     let searchWidth = button + (fieldWidth - button) * progress
-    let left = pad + searchWidth + 15 * s
-    let tabsWidth = max(50 * s, developerX - developerWidth / 2 - left - 10 * s)
+    let leading = searchWidth + 15 * s
+    let rightLimit = developerX - developerWidth / 2 - 10 * s
+    let tabsWidth = max(50 * s, rightLimit - pad - leading)
     let viewportWidth = min(filterContentWidth ?? .greatestFiniteMagnitude, max(6 * s, tabsWidth - 44 * s))
+    let groupWidth = leading + viewportWidth + 36 * s
+    let start = max(pad, min((size.width - groupWidth) / 2, rightLimit - groupWidth - 8 * s))
+    let left = start + leading
     let searchOpacity = min(1, max(0, Double(progress)))
     return ZStack(alignment: .topLeading) {
       if progress < 0.99 {
@@ -678,7 +690,7 @@ struct PanelToolbarView: View {
           .opacity(max(0, 1 - searchOpacity * 2))
           .allowsHitTesting(!state.searchOpen && progress <= 0.01)
           .accessibilityHidden(state.searchOpen || progress > 0.01)
-          .position(x: pad + button / 2, y: size.height / 2)
+          .position(x: start + button / 2, y: size.height / 2)
           .transition(.identity)
       }
       PanelNativeSearch(capsule: state.searchCapsule, fieldWidth: fieldWidth)
@@ -693,7 +705,7 @@ struct PanelToolbarView: View {
         .opacity(searchOpacity)
         .allowsHitTesting(state.searchOpen && !state.navigationLocked)
         .accessibilityHidden(!state.searchOpen)
-        .position(x: pad + searchWidth / 2, y: size.height / 2)
+        .position(x: start + searchWidth / 2, y: size.height / 2)
       PanelFilterViewport(state: state, width: viewportWidth, height: size.height,
         contentWidth: $filterContentWidth)
         .disabled(state.navigationLocked)
@@ -1102,11 +1114,12 @@ final class PanelFilterControl: NSView {
       let button = PanelFilterButton(frame: .zero)
       button.title = choice.label
       button.toolTip = choice.title
+      button.imageHugsTitle = choice.lucideIcon != nil
       button.controlSize = .large
       button.choice = choice
       button.usesGlass = state.liquidGlass
       button.image = choice.icon(scale: 1, selected: index == state.selected)
-      button.imagePosition = choice.isFixed ? .imageLeading : .noImage
+      button.imagePosition = choice.hasLeadingIcon ? .imageLeading : .noImage
       button.isBordered = state.liquidGlass
       #if VPASTE_LIQUID_GLASS_SDK
         if state.liquidGlass, #available(macOS 26.0, *) {

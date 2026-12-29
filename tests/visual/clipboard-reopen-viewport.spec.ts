@@ -105,7 +105,7 @@ for (const platform of ["Win32", "MacIntel"]) {
                                 await container.evaluate(element => { element.scrollLeft = element.scrollWidth; });
                                 return container.getAttribute("data-history-count");
                             }).toBe("180");
-                            await container.evaluate((element, index) => { element.scrollLeft = index * 236; }, depth);
+                            await container.evaluate((element, index) => { element.scrollLeft = index * 270; }, depth);
                             await expect(card(`audit-${depth}`)).toBeVisible();
                             await card(`audit-${depth}`).click();
                             await expect(card(`audit-${depth}`)).toHaveClass(/selected/);

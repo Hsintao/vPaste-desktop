@@ -9,6 +9,7 @@ export type HistoryRef = {
     pinned?: boolean; pinnedAt?: number; tags: ItemTag[];
     appSource: string; appIconPath: string; titleColor: string;
     sourceMetadata?: SourceMetadata;
+    note?: string;
 };
 export type HistoryViewPage = {
     token: ViewToken; pageIndex: number; startIndex: number; items: HistoryRef[];

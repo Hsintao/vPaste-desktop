@@ -337,6 +337,7 @@ fn record_from_capture(item: &Item, source: &str) -> QueueRecord {
             label: item.label,
             pinned: item.pinned,
             pinned_at: item.pinned_at,
+            note: item.note.clone(),
         },
         queued_at: now_ms(),
     }

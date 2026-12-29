@@ -14,6 +14,9 @@ describe("WinUI card action wiring", () => {
         expect(menu).toContain("flyout.AreOpenCloseAnimationsEnabled(false)");
         expect(menu).toContain('winrt::box_value(L"VPaste.CardMenuPresenter")');
         expect(menu).toContain("flyout.Items()");
+        expect(menu).toContain('CardArtwork::Copy, L"Ctrl+C"');
+        expect(menu).toContain('requestCardAction(L"copy", rowHash, {})');
+        expect(menu).toContain("editNote.Visibility(card->favorite ? Visibility::Visible : Visibility::Collapsed)");
         expect(menu).not.toMatch(/CommandBarFlyout|AppBarButton|AppBarSeparator|OverflowPopup/);
         expect(menu).not.toMatch(/\b(?:SymbolIcon|FontIcon|CommandGlyph)\b/);
         expect(menu).toContain("FlyoutPlacementMode::TopEdgeAlignedLeft");
@@ -33,7 +36,7 @@ describe("WinUI card action wiring", () => {
         expect(manifest.license).toBe("MIT");
         expect(manifest.viewBox).toBe(24);
         const expectedIds = [
-            "Paste", "PastePlain", "CopyFolder", "Pin", "PinOff", "Favorite", "RemoveFavorite", "Delete",
+            "Copy", "Paste", "PastePlain", "CopyFolder", "Pin", "PinOff", "Favorite", "RemoveFavorite", "Delete",
             "Preview", "Edit", "ScanText", "Tag", "OpenFolder", "ExportImage", "CopyColor", "Add",
             "Filter", "Update", "OpenMain", "Settings", "Quit",
         ];

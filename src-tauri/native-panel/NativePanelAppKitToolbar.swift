@@ -173,6 +173,7 @@ final class PanelTabButton: PanelPointerButton {
   override var acceptsFirstResponder: Bool { false }
   var scale: CGFloat = 1
   var emoji = ""
+  var lucideIcon: PanelLucideIcon? { didSet { updateImage() } }
   var symbol = "" { didSet { updateImage() } }
   var showsShortcutHint = false {
     didSet { if showsShortcutHint != oldValue { needsDisplay = true } }
@@ -204,11 +205,11 @@ final class PanelTabButton: PanelPointerButton {
     if event.modifierFlags.contains(.control) { rightMouseDown(with: event) }
     else { super.mouseDown(with: event) }
   }
-  private var choice: PanelFilterChoice { PanelFilterChoice(title: title, emoji: emoji, symbol: symbol) }
+  private var choice: PanelFilterChoice { PanelFilterChoice(title: title, emoji: emoji, symbol: symbol, lucideIcon: lucideIcon) }
   var preferredWidth: CGFloat { choice.width(scale: scale, selected: true) }
   private func updateImage() {
     image = choice.icon(scale: scale, selected: selected)
-    imagePosition = choice.isFixed ? .imageLeading : .noImage
+    imagePosition = choice.hasLeadingIcon ? .imageLeading : .noImage
   }
   override func updateTrackingAreas() {
     if let tracking { removeTrackingArea(tracking) }
@@ -492,11 +493,12 @@ final class PanelLegacyToolbar: NSView {
     updateButton.active = true
     setSelection(0)
   }
-  private func addTab(_ title: String, symbol: String = "", id: String = "") {
+  private func addTab(_ title: String, symbol: String = "", id: String = "", lucideIcon: PanelLucideIcon? = nil) {
     let button = PanelTabButton()
     button.title = title
     button.scale = scale
     button.symbol = symbol
+    button.lucideIcon = lucideIcon
     button.tabID = id
     button.tag = tabs.count
     button.target = self
@@ -525,7 +527,11 @@ final class PanelLegacyToolbar: NSView {
     tabStrip.cancelInteraction(replacingTabs: true)
     for button in tabs.dropFirst(PanelFilterQuery.fixed) { button.removeFromSuperview() }
     tabs.removeSubrange(min(PanelFilterQuery.fixed, tabs.count)...)
-    for tab in dynamic { addTab(tab.name, id: tab.id) }
+    for tab in dynamic {
+      if tab.record { addTab(tab.name, id: tab.id); continue }
+      let resolved = PanelLucideIcon.resolve(tabID: tab.id, name: tab.name)
+      addTab(resolved.title, id: tab.id, lucideIcon: resolved.icon)
+    }
     select(fixedSelection ?? tabs.firstIndex { $0.tabID == selectedID } ?? 0, animated: false)
   }
   var tabTitles: [String] { tabs.map(\.title) }
@@ -562,7 +568,6 @@ final class PanelLegacyToolbar: NSView {
     let pad: CGFloat = 28 * scale
     let gap: CGFloat = 8 * scale
     let center = (bounds.height - button) / 2
-    searchButton.frame = NSRect(x: pad, y: center, width: button, height: button)
     let devWidth = tools.width(toolbarWidth: bounds.width, searching: searchOpen)
     let undoWidth = undoButton.isHidden ? 0 : button + gap
     let updateWidth = updateButton.isHidden ? 0 : button + gap
@@ -571,10 +576,6 @@ final class PanelLegacyToolbar: NSView {
       max(100 * scale, bounds.width - 2 * pad - devWidth - undoWidth - updateWidth - 3 * button - 4 * gap - 68 * scale))
     searchCapsule.setFieldWidth(fieldWidth)
     let searchWidth = searchOpen ? fieldWidth : button
-    let capsuleFrame = NSRect(x: pad, y: (bounds.height - 30 * scale) / 2,
-      width: searchWidth, height: 30 * scale)
-    if animateSearchLayout { searchCapsule.animator().frame = capsuleFrame }
-    else { searchCapsule.frame = capsuleFrame }
     updateButton.frame = NSRect(
       x: bounds.width - pad - button, y: center, width: button, height: button)
     settingsButton.frame = updateButton.frame.offsetBy(dx: -updateWidth, dy: 0)
@@ -583,7 +584,6 @@ final class PanelLegacyToolbar: NSView {
     developer.frame = NSRect(
       x: queueButton.frame.minX - undoWidth - gap - devWidth, y: (bounds.height - 32 * scale) / 2,
       width: devWidth, height: 32 * scale)
-    let left = pad + searchWidth + 15 * scale
     let tabsLimitRight = developer.frame.minX - 10 * scale
     let fixedTabs = Array(tabs.prefix(PanelFilterQuery.fixed))
     let dynamicTabs = Array(tabs.dropFirst(PanelFilterQuery.fixed))
@@ -595,6 +595,17 @@ final class PanelLegacyToolbar: NSView {
       fixedX += width + 8 * scale
     }
     let fixedWidth = max(0, fixedX - 8 * scale)
+    let dynamicWidth = dynamicTabs.reduce(CGFloat.zero) { $0 + $1.preferredWidth + 8 * scale }
+    let naturalWidth = dynamicWidth + (hasDynamic ? 29 : 36) * scale
+    let leading = searchWidth + 15 * scale + fixedWidth + (hasDynamic ? 17 : 8) * scale
+    let groupWidth = leading + naturalWidth
+    let start = max(pad, min((bounds.width - groupWidth) / 2, tabsLimitRight - groupWidth))
+    searchButton.frame = NSRect(x: start, y: center, width: button, height: button)
+    let capsuleFrame = NSRect(x: start, y: (bounds.height - 30 * scale) / 2,
+      width: searchWidth, height: 30 * scale)
+    if animateSearchLayout { searchCapsule.animator().frame = capsuleFrame }
+    else { searchCapsule.frame = capsuleFrame }
+    let left = start + searchWidth + 15 * scale
     let fixedHostFrame = NSRect(x: left, y: 0, width: fixedWidth, height: bounds.height)
     let dividerWidth: CGFloat = hasDynamic ? scale : 0
     let dividerFrame = NSRect(
@@ -605,7 +616,7 @@ final class PanelLegacyToolbar: NSView {
     tabDivider.isHidden = !hasDynamic
     let scrollLeft = hasDynamic ? (dividerFrame.maxX + 8 * scale) : (fixedHostFrame.maxX + 8 * scale)
     let tabFrame = NSRect(x: scrollLeft, y: 0,
-      width: max(40 * scale, tabsLimitRight - scrollLeft), height: bounds.height)
+      width: min(naturalWidth, max(40 * scale, tabsLimitRight - scrollLeft)), height: bounds.height)
     if animateSearchLayout {
       fixedTabHost.animator().frame = fixedHostFrame
       tabDivider.animator().frame = dividerFrame

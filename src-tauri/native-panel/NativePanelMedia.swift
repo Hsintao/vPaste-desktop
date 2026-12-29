@@ -5,6 +5,11 @@ import ImageIO
 // surfaces. No full-image Data/base64 copies, image-name global cache, or WebKit.
 @MainActor
 final class PanelMedia {
+  static func sourceIconPath(_ path: String, dark: Bool) -> String {
+    path.replacingOccurrences(
+      of: "-macos-appearance.png", with: "-macos-\(dark ? "dark" : "light").png")
+  }
+
   private struct Entry {
     let image: NSImage
     let bytes: Int

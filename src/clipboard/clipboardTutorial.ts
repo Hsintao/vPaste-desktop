@@ -5,6 +5,7 @@ import {
     normalizeCustomTabs,
     type CustomTab,
 } from "./customTabs";
+import { selectedNameEmoji } from "./nameEmoji";
 
 type TFunction = (
     key: string,
@@ -51,8 +52,46 @@ export const TUTORIAL_FILTER_DEFINITIONS: Array<{
     { id: "color", emoji: "🎨", titleKey: "type.color", itemType: ItemType.Color },
 ];
 
+export type TutorialTabPresentation = {
+    filterId: TutorialFilterId | null;
+    label: string;
+};
+
 export function tutorialFilterTabId(id: TutorialFilterId): string {
     return `tutorial-filter-${id}`;
+}
+
+export function tutorialFilterIdFromTabId(tabId: string): TutorialFilterId | null {
+    const definition = TUTORIAL_FILTER_DEFINITIONS.find(
+        filter => tutorialFilterTabId(filter.id) === tabId,
+    );
+    return definition ? definition.id : null;
+}
+
+export function resolveTutorialTabPresentation(
+    tabId: string,
+    name: string,
+): TutorialTabPresentation {
+    const definition = TUTORIAL_FILTER_DEFINITIONS.find(
+        filter => tutorialFilterTabId(filter.id) === tabId,
+    );
+    if (!definition) return { filterId: null, label: name };
+    const bareLegacyEmoji = definition.emoji.replace(/\uFE0F/g, "");
+    const legacyPrefixes = bareLegacyEmoji === definition.emoji
+        ? [definition.emoji]
+        : [definition.emoji, bareLegacyEmoji];
+    const matchedLegacy = legacyPrefixes.find(prefix => name.startsWith(prefix));
+    if (matchedLegacy) {
+        const stripped = name.slice(matchedLegacy.length).replace(/^\s+/, "");
+        if (stripped) {
+            return { filterId: definition.id, label: stripped };
+        }
+        return { filterId: null, label: name };
+    }
+    if (selectedNameEmoji(name)) {
+        return { filterId: null, label: name };
+    }
+    return { filterId: definition.id, label: name };
 }
 
 function createTutorialFilterTab(
@@ -65,7 +104,7 @@ function createTutorialFilterTab(
     if (!definition) return null;
     return {
         id: tutorialFilterTabId(id),
-        name: `${definition.emoji} ${t(definition.titleKey)}`,
+        name: t(definition.titleKey),
         filter: {
             ...DEFAULT_CUSTOM_FILTER,
             itemType: definition.itemType,
@@ -97,7 +136,7 @@ export function buildTutorialFilterTabs(
 ): TutorialFilterTab[] {
     return TUTORIAL_FILTER_DEFINITIONS.map(filter => ({
         id: filter.id,
-        name: `${filter.emoji} ${t(filter.titleKey)}`,
+        name: t(filter.titleKey),
         enabled: tabs.some(tab => tab.id === tutorialFilterTabId(filter.id)),
     }));
 }

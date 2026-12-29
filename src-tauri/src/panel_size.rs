@@ -202,7 +202,7 @@ pub fn use_configured_size(monitor: Option<&tauri::Monitor>) -> PanelSize {
     size
 }
 
-fn validate_source(source: &tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn validate_source(source: &tauri::WebviewWindow) -> Result<(), String> {
     if source.label() != "config" || !auxiliary_windows::is_open(source) {
         return Err("Panel size previews require the open settings window".into());
     }
@@ -281,7 +281,7 @@ fn restore_normal_order(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
-fn apply_preview(
+pub(crate) fn apply_preview(
     app: &tauri::AppHandle,
     source: &tauri::WebviewWindow,
     size: PanelSize,
@@ -333,6 +333,29 @@ fn finish_webview_preview(app: &tauri::AppHandle) -> Result<(), String> {
     }
 }
 
+pub(crate) fn hide_preview(app: &tauri::AppHandle) -> Result<(), String> {
+    // Remove the preview before writing configuration. Neither cancellation nor
+    // a failed save may leave a non-interactive main panel on screen.
+    #[cfg(target_os = "macos")]
+    if crate::main_panel_mode::native() {
+        crate::native_panel::close_preview(app)?;
+        crate::CLIPBOARD_VISIBLE.store(false, Ordering::SeqCst);
+        crate::background_resources::set_visible(app, false);
+    }
+    #[cfg(all(target_os = "windows", feature = "winui"))]
+    let hidden = if crate::main_panel_mode::winui() {
+        crate::winui_panel::finish_size_preview().map(|was_visible| {
+            crate::CLIPBOARD_VISIBLE.store(was_visible, Ordering::SeqCst);
+            crate::background_resources::set_visible(app, was_visible);
+        })
+    } else {
+        finish_webview_preview(app)
+    };
+    #[cfg(not(all(target_os = "windows", feature = "winui")))]
+    let hidden = finish_webview_preview(app);
+    hidden
+}
+
 fn finish(
     app: &tauri::AppHandle,
     expected_session: Option<u64>,
@@ -354,25 +377,7 @@ fn finish(
     PREVIEWING.store(false, Ordering::SeqCst);
     drop(session);
 
-    // Remove the preview before writing configuration. Neither cancellation nor
-    // a failed save may leave a non-interactive main panel on screen.
-    #[cfg(target_os = "macos")]
-    if crate::main_panel_mode::native() {
-        crate::native_panel::close_preview(app)?;
-        crate::CLIPBOARD_VISIBLE.store(false, Ordering::SeqCst);
-        crate::background_resources::set_visible(app, false);
-    }
-    #[cfg(all(target_os = "windows", feature = "winui"))]
-    let hidden = if crate::main_panel_mode::winui() {
-        crate::winui_panel::finish_size_preview().map(|was_visible| {
-            crate::CLIPBOARD_VISIBLE.store(was_visible, Ordering::SeqCst);
-            crate::background_resources::set_visible(app, was_visible);
-        })
-    } else {
-        finish_webview_preview(app)
-    };
-    #[cfg(not(all(target_os = "windows", feature = "winui")))]
-    let hidden = finish_webview_preview(app);
+    let hidden = hide_preview(app);
     let saved = match commit {
         Some(size) if hidden.is_ok() => config::try_update(|config| {
             config.clipboard_panel_size = Some(size);
@@ -448,6 +453,7 @@ pub async fn begin_clipboard_size_preview(
             return Err("Focus the settings window before previewing panel sizes".into());
         }
         crate::panel_transparency::cancel(&app);
+        crate::panel_opacity::cancel(&app);
         let _transition = crate::CLIPBOARD_WINDOW_TRANSITION_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -576,19 +582,19 @@ mod tests {
     fn automatic_sizes_use_logical_work_height_with_bounded_presets() {
         for (physical_height, dpi, taskbar, expected) in [
             (1080.0, 1.0, 48.0, PanelSize::Large),
-            (1080.0, 1.25, 48.0, PanelSize::Medium),
+            (1080.0, 1.25, 48.0, PanelSize::Small),
             (1080.0, 1.5, 48.0, PanelSize::Small),
-            (1440.0, 1.5, 48.0, PanelSize::Large),
+            (1440.0, 1.5, 48.0, PanelSize::Medium),
             (2160.0, 2.0, 48.0, PanelSize::Large),
-            (2160.0, 2.5, 48.0, PanelSize::Medium),
+            (2160.0, 2.5, 48.0, PanelSize::Small),
             (2160.0, 3.0, 48.0, PanelSize::Small),
         ] {
             assert_eq!(recommended_size(physical_height / dpi - taskbar), expected);
         }
-        assert_eq!(recommended_size(906.0), PanelSize::Large);
-        assert_eq!(recommended_size(905.9), PanelSize::Medium);
-        assert_eq!(recommended_size(815.4), PanelSize::Medium);
-        assert_eq!(recommended_size(815.3), PanelSize::Small);
+        assert_eq!(recommended_size(972.0), PanelSize::Large);
+        assert_eq!(recommended_size(971.9), PanelSize::Medium);
+        assert_eq!(recommended_size(874.8), PanelSize::Medium);
+        assert_eq!(recommended_size(874.7), PanelSize::Small);
         for unavailable in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(recommended_size(unavailable), PanelSize::Large);
         }

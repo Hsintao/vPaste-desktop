@@ -5,7 +5,7 @@ import {
 import { AnimatePresence, usePresence } from "../ui/motion";
 import { Item } from "./Item";
 import {
-    clipboardIndexScrollLeft, clipboardResidentIndices, clipboardSpacerWidth, clipboardViewport,
+    defaultCardLayout, clipboardIndexScrollLeft, clipboardResidentIndices, clipboardSpacerWidth, clipboardViewport,
     InteractionLeases, type ClipboardGeometry,
 } from "./clipboardViewport";
 import styles from "./Clipboard.module.css";
@@ -73,12 +73,13 @@ export const ClipboardVirtualList = forwardRef<ClipboardVirtualListHandle, {
     const indexedItems = new Map(items.map((item, localIndex) => [source?.indexOf(item) ?? localIndex, item]));
     const probeRef = useRef<HTMLDivElement>(null);
     const cardsRef = useRef(new Map<string, HTMLDivElement>());
+    const detachedFocus = useRef<string | null>(null);
     const mountedHashes = useRef(new Set<string>());
     const mountedRef = useRef(false);
     const leases = useRef(new InteractionLeases());
     const [, invalidateLeases] = useState(0);
     const [geometry, setGeometry] = useState<ClipboardGeometry>({
-        scrollLeft: 0, viewportWidth: window.innerWidth, gridLeft: 24, cardWidth: 220, gap: 16,
+        scrollLeft: 0, viewportWidth: window.innerWidth, ...defaultCardLayout,
     });
     const geometryRef = useRef(geometry);
     const itemsRef = useRef(items);
@@ -95,7 +96,18 @@ export const ClipboardVirtualList = forwardRef<ClipboardVirtualListHandle, {
         if (node) {
             cardsRef.current.set(hash, node);
             mountedHashes.current.add(hash);
+            // A presence update can replace a focused slot after the parent's
+            // selection effect ran. Restore only that same, still selected card.
+            if (detachedFocus.current === hash) {
+                detachedFocus.current = null;
+                if (document.activeElement === document.body && life.current.active) {
+                    node.querySelector<HTMLElement>(`[data-hash].${styles.selected}`)?.focus({ preventScroll: true });
+                }
+            }
         } else if (cardsRef.current.get(hash) === previous) {
+            if (previous?.contains(document.activeElement) && life.current.hashes.has(hash)) {
+                detachedFocus.current = hash;
+            }
             cardsRef.current.delete(hash);
             if (life.current.retiring.has(hash)) queueMicrotask(() => {
                 if (mountedRef.current && !cardsRef.current.has(hash)) invalidateLeases(value => value + 1);
@@ -120,7 +132,7 @@ export const ClipboardVirtualList = forwardRef<ClipboardVirtualListHandle, {
         const gap = parseFloat(getComputedStyle(grid).columnGap);
         const next = {
             scrollLeft: container.scrollLeft, viewportWidth: container.clientWidth,
-            gridLeft, cardWidth: probe.offsetWidth, gap: Number.isFinite(gap) ? gap : 16,
+            gridLeft, cardWidth: probe.offsetWidth, gap: Number.isFinite(gap) ? gap : defaultCardLayout.gap,
         };
         geometryRef.current = next;
         setGeometry(previous => {

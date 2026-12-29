@@ -1,4 +1,12 @@
 {
+  "Add Note": "clipboard.noteDialogAddTitle",
+  "Edit Note": "clipboard.noteDialogEditTitle",
+  "Enter note text to display in the color bar": "clipboard.notePlaceholder",
+  "Clear Note": "clipboard.noteClear",
+  "Note saved": "clipboard.noteSaved",
+  "Note cleared": "clipboard.noteCleared",
+  "Left ⌘ ×2": "settings.shortcuts.key.doubleCommandLeft",
+  "Right ⌘ ×2": "settings.shortcuts.key.doubleCommandRight",
   "Any": "tabs.unlimited",
   "Add Tab": "tabs.add",
   "Recent": "tabs.recent",

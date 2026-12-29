@@ -71,6 +71,8 @@ mod language;
 #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
 mod mac_app_store;
 #[cfg(target_os = "macos")]
+mod macos_double_command;
+#[cfg(target_os = "macos")]
 mod macos_tray;
 mod main_panel_mode;
 mod maintenance;
@@ -86,6 +88,7 @@ mod native_panel;
 #[cfg(any(test, debug_assertions))]
 mod office_test_fixtures;
 mod panel_animation;
+mod panel_opacity;
 mod panel_size;
 mod panel_transparency;
 mod paste_queue;
@@ -235,7 +238,7 @@ static LAST_FOCUSED_HWND_BEFORE_CLIPBOARD: AtomicU64 = AtomicU64::new(0);
 static LAST_FOREGROUND_APP_PID: Mutex<Option<i32>> = Mutex::new(None);
 #[cfg(test)]
 pub static TEST_APP_DATA_LOCK: Mutex<()> = Mutex::new(());
-const CLIPBOARD_WINDOW_HEIGHT: f64 = 302.0;
+const CLIPBOARD_WINDOW_HEIGHT: f64 = 324.0;
 const CLIPBOARD_WINDOW_SHADOW: bool = cfg!(target_os = "windows");
 const CLIPBOARD_SHOW_ANIMATION_MS: u64 = panel_animation::model::SHOW_DURATION_MS;
 const CLIPBOARD_HIDE_ANIMATION_MS: u64 = panel_animation::model::HIDE_DURATION_MS;
@@ -557,7 +560,9 @@ fn should_commit_clipboard_hide(
 }
 
 fn is_settings_panel_previewing() -> bool {
-    panel_size::is_previewing() || panel_transparency::is_previewing()
+    panel_size::is_previewing()
+        || panel_transparency::is_previewing()
+        || panel_opacity::is_previewing()
 }
 
 fn clipboard_hide_blocked() -> bool {
@@ -616,6 +621,7 @@ struct StorageCleanupInfo {
 struct ShortcutRegistrationInfo {
     registered: bool,
     conflict: bool,
+    requires_accessibility: bool,
 }
 
 #[derive(Serialize)]
@@ -1325,10 +1331,10 @@ mod clipboard_monitor_selection_tests {
 
         assert_eq!(layout.x, 0.0);
         assert_eq!(layout.width, 2048.0);
-        assert_eq!(layout.target_y, 978.0);
+        assert_eq!(layout.target_y, 956.0);
         assert_eq!(layout.hidden_y, 1280.0);
         assert_eq!(layout.scale_factor, 1.25);
-        assert_eq!(clipboard_window_physical_size(layout), (2560, 378));
+        assert_eq!(clipboard_window_physical_size(layout), (2560, 405));
     }
 
     #[test]
@@ -3122,6 +3128,7 @@ fn should_restore_winui_onboarding_on_config_close(
 fn close_config_window(app: tauri::AppHandle) -> Result<(), String> {
     panel_size::cancel(&app);
     panel_transparency::cancel(&app);
+    panel_opacity::cancel(&app);
     #[cfg(target_os = "windows")]
     finish_windows_recording(&app);
     if let Some(window) = app.get_webview_window("config") {
@@ -6346,6 +6353,11 @@ fn set_item_favorite(hash: String, favorite: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_item_note(hash: String, note: String) -> Result<String, String> {
+    clipboard::set_note(&hash, &note)
+}
+
+#[tauri::command]
 fn set_item_pin(app: tauri::AppHandle, hash: String, pinned: bool) -> Result<u64, String> {
     let pinned_at = clipboard::set_pin(&hash, pinned)?;
     let _ = app.emit(
@@ -7658,11 +7670,42 @@ fn validate_paste_queue_shortcut(shortcut: Option<&str>) -> Binding {
     Ok(Some(key))
 }
 
-fn shortcut_bindings(keys: &config::Shortcutkey) -> [Binding; 3] {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GlobalKey {
+    Standard(Shortcut),
+    #[cfg(target_os = "macos")]
+    DoubleCommand(macos_double_command::CommandSide),
+}
+
+impl std::fmt::Display for GlobalKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Standard(key) => write!(f, "{key}"),
+            #[cfg(target_os = "macos")]
+            Self::DoubleCommand(side) => write!(f, "DoubleCommand{side:?}"),
+        }
+    }
+}
+
+type GlobalBinding = Result<Option<GlobalKey>, String>;
+
+fn global_binding(value: Option<&str>, validate: fn(Option<&str>) -> Binding) -> GlobalBinding {
+    #[cfg(target_os = "macos")]
+    if let Some(side) = value.and_then(macos_double_command::parse_double_command_shortcut) {
+        return Ok(Some(GlobalKey::DoubleCommand(side)));
+    }
+    validate(value).map(|key| key.map(GlobalKey::Standard))
+}
+
+fn shortcut_bindings(keys: &config::Shortcutkey) -> [GlobalBinding; 3] {
     let bindings = [
-        validate_main_window_shortcut(keys.main_window.as_deref()),
-        validate_paste_queue_shortcut(keys.paste_queue_toggle.as_deref()),
-        validate_paste_as_text_shortcut(keys.paste_into_plain_text.as_deref()),
+        global_binding(keys.main_window.as_deref(), validate_main_window_shortcut),
+        global_binding(
+            keys.paste_queue_toggle.as_deref(),
+            validate_paste_queue_shortcut,
+        ),
+        validate_paste_as_text_shortcut(keys.paste_into_plain_text.as_deref())
+            .map(|key| key.map(GlobalKey::Standard)),
     ];
     std::array::from_fn(|i| {
         let key = bindings[i].clone()?;
@@ -7680,16 +7723,16 @@ fn shortcut_bindings(keys: &config::Shortcutkey) -> [Binding; 3] {
     })
 }
 
-fn validate_shortcut_config(config: &Config) -> Result<[Option<Shortcut>; 2], String> {
+fn validate_shortcut_config(config: &Config) -> Result<[Option<GlobalKey>; 2], String> {
     let [main, queue, plain] = shortcut_bindings(&config.shortcut_keys);
     plain?;
     Ok([main?, queue?])
 }
 
 fn replace_shortcuts<T>(
-    old: [Option<Shortcut>; 2],
-    new: [Option<Shortcut>; 2],
-    mut change: impl FnMut(Shortcut, bool) -> Result<(), String>,
+    old: [Option<GlobalKey>; 2],
+    new: [Option<GlobalKey>; 2],
+    mut change: impl FnMut(GlobalKey, bool) -> Result<(), String>,
     commit: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let mut undo = Vec::new();
@@ -7722,13 +7765,27 @@ fn replace_shortcuts<T>(
 
 fn register_main_window_shortcut(
     app: &tauri::AppHandle,
-    shortcut: Option<Shortcut>,
+    shortcut: Option<GlobalKey>,
 ) -> Result<ShortcutRegistrationInfo, String> {
     let Some(shortcut) = shortcut else {
         return Ok(ShortcutRegistrationInfo {
             registered: false,
             conflict: false,
+            requires_accessibility: false,
         });
+    };
+
+    let shortcut = match shortcut {
+        GlobalKey::Standard(key) => key,
+        #[cfg(target_os = "macos")]
+        GlobalKey::DoubleCommand(side) => {
+            macos_double_command::set_slot(app, side, true)?;
+            return Ok(ShortcutRegistrationInfo {
+                registered: true,
+                conflict: false,
+                requires_accessibility: false,
+            });
+        }
     };
 
     #[cfg(target_os = "windows")]
@@ -7738,6 +7795,7 @@ fn register_main_window_shortcut(
         return Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         });
     }
 
@@ -7746,6 +7804,7 @@ fn register_main_window_shortcut(
         return Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         });
     }
 
@@ -7753,12 +7812,14 @@ fn register_main_window_shortcut(
         Ok(()) => Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         }),
         Err(err) => {
             error!("Failed to register shortcut: {}", err);
             Ok(ShortcutRegistrationInfo {
                 registered: false,
                 conflict: true,
+                requires_accessibility: false,
             })
         }
     }
@@ -7766,10 +7827,19 @@ fn register_main_window_shortcut(
 
 fn unregister_main_window_shortcut(
     app: &tauri::AppHandle,
-    shortcut: Option<Shortcut>,
+    shortcut: Option<GlobalKey>,
 ) -> Result<(), String> {
     let Some(shortcut) = shortcut else {
         return Ok(());
+    };
+
+    let shortcut = match shortcut {
+        GlobalKey::Standard(key) => key,
+        #[cfg(target_os = "macos")]
+        GlobalKey::DoubleCommand(side) => {
+            macos_double_command::set_slot(app, side, false)?;
+            return Ok(());
+        }
     };
 
     #[cfg(target_os = "windows")]
@@ -7790,12 +7860,32 @@ fn unregister_main_window_shortcut(
     Ok(())
 }
 
-fn configured_main_window_shortcut() -> Binding {
+fn dispatch_global_shortcut(app: &tauri::AppHandle, shortcut: GlobalKey) {
+    let config = config::get();
+    let [main, queue, _] = shortcut_bindings(&config.shortcut_keys);
+    if main == Ok(Some(shortcut)) {
+        toggle_clipboard_window(app);
+    } else if queue == Ok(Some(shortcut)) {
+        let request = PASTE_QUEUE_ACTIVATION
+            .lock()
+            .unwrap()
+            .toggle(paste_queue::is_active());
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) = apply_paste_queue_activation(&app, request).await {
+                paste_queue::set_error(None, err);
+                paste_queue::emit_state(&app);
+            }
+        });
+    }
+}
+
+fn configured_main_window_shortcut() -> GlobalBinding {
     let [main, _, _] = shortcut_bindings(&config::get().shortcut_keys);
     main
 }
 
-fn configured_paste_queue_shortcut() -> Binding {
+fn configured_paste_queue_shortcut() -> GlobalBinding {
     let [_, queue, _] = shortcut_bindings(&config::get().shortcut_keys);
     queue
 }
@@ -7861,27 +7951,44 @@ fn end_paste_queue_shortcut_recording(
     register_main_window_shortcut(&app, configured_paste_queue_shortcut()?)
 }
 
+#[cfg(target_os = "macos")]
+fn check_double_command(shortcut: &str) -> Option<ShortcutRegistrationInfo> {
+    macos_double_command::parse_double_command_shortcut(shortcut)?;
+    let granted = macos_double_command::has_accessibility_permission();
+    Some(ShortcutRegistrationInfo {
+        registered: granted,
+        conflict: false,
+        requires_accessibility: !granted,
+    })
+}
+
 #[tauri::command]
 fn check_paste_queue_shortcut_registration(
     app: tauri::AppHandle,
     shortcut: String,
 ) -> Result<ShortcutRegistrationInfo, String> {
+    #[cfg(target_os = "macos")]
+    if let Some(info) = check_double_command(&shortcut) {
+        return Ok(info);
+    }
     let parsed = validate_paste_queue_shortcut(Some(&shortcut))?;
     let Some(parsed) = parsed else {
         return Ok(ShortcutRegistrationInfo {
             registered: false,
             conflict: false,
+            requires_accessibility: false,
         });
     };
     if app.global_shortcut().is_registered(parsed) {
         return Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         });
     }
-    let info = register_main_window_shortcut(&app, Some(parsed))?;
+    let info = register_main_window_shortcut(&app, Some(GlobalKey::Standard(parsed)))?;
     if info.registered {
-        unregister_main_window_shortcut(&app, Some(parsed))?;
+        unregister_main_window_shortcut(&app, Some(GlobalKey::Standard(parsed)))?;
     }
     Ok(info)
 }
@@ -7891,11 +7998,16 @@ fn check_main_shortcut_registration(
     app: tauri::AppHandle,
     shortcut: String,
 ) -> Result<ShortcutRegistrationInfo, String> {
+    #[cfg(target_os = "macos")]
+    if let Some(info) = check_double_command(&shortcut) {
+        return Ok(info);
+    }
     let parsed = validate_main_window_shortcut(Some(&shortcut))?;
     let Some(shortcut) = parsed else {
         return Ok(ShortcutRegistrationInfo {
             registered: false,
             conflict: false,
+            requires_accessibility: false,
         });
     };
 
@@ -7905,6 +8017,7 @@ fn check_main_shortcut_registration(
         return Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         });
     }
 
@@ -7912,12 +8025,13 @@ fn check_main_shortcut_registration(
         return Ok(ShortcutRegistrationInfo {
             registered: true,
             conflict: false,
+            requires_accessibility: false,
         });
     }
 
-    let info = register_main_window_shortcut(&app, Some(shortcut))?;
+    let info = register_main_window_shortcut(&app, Some(GlobalKey::Standard(shortcut)))?;
     if info.registered {
-        unregister_main_window_shortcut(&app, Some(shortcut))?;
+        unregister_main_window_shortcut(&app, Some(GlobalKey::Standard(shortcut)))?;
     }
     Ok(info)
 }
@@ -7932,6 +8046,7 @@ mod save_config_tests {
         let mut current = Config::default();
         current.last_update_check_at = "2026-12-24T08:00:00Z".into();
         current.last_seen_changelog_version = Some("2.1.1".into());
+        current.clipboard_panel_opacity = 72;
         current.winui_panel_transparency = Some(42);
         current.clipboard_panel_size = Some(crate::panel_size::PanelSize::Small);
         let mut next = Config::default();
@@ -7951,6 +8066,7 @@ mod save_config_tests {
             Some(crate::panel_size::PanelSize::Small)
         );
         assert_eq!(next.winui_panel_transparency, Some(42));
+        assert_eq!(next.clipboard_panel_opacity, 72);
         assert_eq!(next.multilingual, "ja", "edited settings are kept");
     }
 
@@ -8143,10 +8259,33 @@ mod shortcut_policy_tests {
         assert!(validate_shortcut_config(&config).is_err());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn double_command_sides_are_distinct_global_keys_and_swap_without_reregistration() {
+        let mut cfg = Config::default();
+        cfg.shortcut_keys.main_window = Some("DoubleCommandLeft".into());
+        cfg.shortcut_keys.paste_queue_toggle = Some("DoubleCommandRight".into());
+        let old = validate_shortcut_config(&cfg).unwrap();
+        assert!(old[0].is_some() && old[1].is_some());
+        assert_ne!(old[0], old[1]);
+        cfg.shortcut_keys.main_window = Some("double_command_right".into());
+        assert!(validate_shortcut_config(&cfg).is_err());
+        cfg.shortcut_keys.paste_queue_toggle = Some("DoubleCommandLeft".into());
+        replace_shortcuts(
+            old,
+            validate_shortcut_config(&cfg).unwrap(),
+            |_, _| panic!("swapping actions should keep the listener"),
+            || Ok(()),
+        )
+        .unwrap();
+        cfg.shortcut_keys.paste_into_plain_text = Some("DoubleCommandRight".into());
+        assert!(validate_shortcut_config(&cfg).is_err());
+    }
+
     #[test]
     fn shortcut_changes_roll_back_partial_registration_and_commit_failures() {
         let [a, b, c, d] =
-            ["Alt+J", "Alt+K", "Alt+L", "Alt+M"].map(|s| s.parse::<Shortcut>().unwrap());
+            ["Alt+J", "Alt+K", "Alt+L", "Alt+M"].map(|s| GlobalKey::Standard(parsed(s)));
         let old = [Some(a), Some(b)];
         for failure in [Some((d, true)), Some((b, false)), None] {
             let mut active = vec![a, b];
@@ -8201,7 +8340,7 @@ mod shortcut_policy_tests {
             || Ok(()),
         )
         .unwrap();
-        assert_eq!(changes, [(parsed("Alt+K"), true)]);
+        assert_eq!(changes, [(GlobalKey::Standard(parsed("Alt+K")), true)]);
         config.shortcut_keys.paste_queue_toggle = Some("Option+KeyV".into());
         let [main, queue, _] = shortcut_bindings(&config.shortcut_keys);
         assert!(main.is_err() && queue.is_err());
@@ -8748,6 +8887,7 @@ fn keep_background_settings(current: &Config, next: &mut Config) {
     // Panel sizing and WinUI transparency can change after the Settings form took its snapshot.
     next.clipboard_panel_size = current.clipboard_panel_size;
     next.winui_panel_transparency = current.winui_panel_transparency;
+    next.clipboard_panel_opacity = current.clipboard_panel_opacity;
 }
 
 /// Applies the launch-at-login and tray changes, then persists the settings.
@@ -8863,6 +9003,13 @@ fn save_config(app: tauri::AppHandle, config: String) -> Result<SettingsSaveInfo
     let configured = [main, queue].map(|binding| binding.ok().flatten());
     let previous_keys = configured.map(|binding| {
         binding.filter(|key| {
+            let key = match key {
+                GlobalKey::Standard(key) => key,
+                #[cfg(target_os = "macos")]
+                GlobalKey::DoubleCommand(side) => {
+                    return macos_double_command::is_registered(*side)
+                }
+            };
             #[cfg(target_os = "windows")]
             if windows_main_shortcut::matches(*key) {
                 return windows_main_shortcut::is_enabled();
@@ -14044,12 +14191,12 @@ mod ui_text_scale_regression_tests {
     fn enlarged_panel_has_room_for_the_original_css_height_and_padding() {
         let native_height = crate::ui_text_scale::clipboard_height(1.0, 1.25, 1200.0);
         let physical_height = native_height * 2.0;
-        assert_eq!(physical_height, 755.0);
+        assert_eq!(physical_height, 810.0);
         assert_eq!(
             physical_height / (2.0 * 1.25),
             super::CLIPBOARD_WINDOW_HEIGHT
         );
-        assert_eq!(2400.0 - physical_height, 1645.0);
+        assert_eq!(2400.0 - physical_height, 1590.0);
     }
 
     #[test]
@@ -14880,25 +15027,7 @@ fn main() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        let config = config::get();
-                        let [main, queue, _] = shortcut_bindings(&config.shortcut_keys);
-                        if main == Ok(Some(*shortcut)) {
-                            toggle_clipboard_window(&app);
-                        } else if queue == Ok(Some(*shortcut)) {
-                            let request = PASTE_QUEUE_ACTIVATION
-                                .lock()
-                                .unwrap()
-                                .toggle(paste_queue::is_active());
-                            let app = app.clone();
-                            tauri::async_runtime::spawn(async move {
-                                if let Err(err) =
-                                    apply_paste_queue_activation(&app, request).await
-                                {
-                                    paste_queue::set_error(None, err);
-                                    paste_queue::emit_state(&app);
-                                }
-                            });
-                        }
+                        dispatch_global_shortcut(app, GlobalKey::Standard(*shortcut));
                     }
                 })
                 .build(),
@@ -14931,6 +15060,7 @@ fn main() {
             {
                 panel_size::cancel(window.app_handle());
                 panel_transparency::cancel(window.app_handle());
+                panel_opacity::cancel(window.app_handle());
             }
             if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
                 if window.label() == "clipboard" {
@@ -15318,6 +15448,11 @@ fn main() {
                     error!("Invalid plain text shortcut: {err}");
                 }
                 for (label, binding) in [("main", main), ("paste queue", queue)] {
+                    #[cfg(target_os = "macos")]
+                    if let Ok(Some(GlobalKey::DoubleCommand(side))) = binding {
+                        macos_double_command::register_startup_slot(&handle, side);
+                        continue;
+                    }
                     match binding.and_then(|key| register_main_window_shortcut(&handle, key)) {
                         Ok(info) if info.registered => info!("Registered {label} shortcut"),
                         Ok(info) if info.conflict => error!("Startup {label} shortcut conflict"),
@@ -15406,6 +15541,9 @@ fn main() {
             panel_size::begin_clipboard_size_preview,
             panel_size::update_clipboard_size_preview,
             panel_size::finish_clipboard_size_preview,
+            panel_opacity::begin_clipboard_opacity_preview,
+            panel_opacity::update_clipboard_opacity_preview,
+            panel_opacity::finish_clipboard_opacity_preview,
             panel_transparency::get_winui_panel_transparency_state,
             panel_transparency::begin_winui_panel_transparency_preview,
             panel_transparency::update_winui_panel_transparency_preview,
@@ -15551,6 +15689,7 @@ fn main() {
             open_accessibility_settings,
             set_item_favorite,
             set_item_pin,
+            set_item_note,
             get_tab_order,
             save_tab_order,
             reorder_tab,
@@ -15602,6 +15741,8 @@ fn main() {
             }
             if matches!(&event, tauri::RunEvent::Exit) {
                 image_ocr::stop();
+                #[cfg(target_os = "macos")]
+                macos_double_command::shutdown();
                 {
                     let (_activity, _storage) = (auto_cleanup::pause(), image_ocr::storage_guard());
                     discard_native_history_removal();

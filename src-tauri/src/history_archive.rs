@@ -233,6 +233,11 @@ pub(super) fn merge_clipboard_database(
         .map_err(|err| err.to_string())?
         .collect::<Result<std::collections::HashSet<_>, _>>()
         .map_err(|err| err.to_string())?;
+    let note_expr = if source_columns.contains("note") {
+        "coalesce(note, '')"
+    } else {
+        "''"
+    };
     let pinned_expr = if source_columns.contains("pinned") {
         "coalesce(pinned, 0)"
     } else {
@@ -247,7 +252,7 @@ pub(super) fn merge_clipboard_database(
         "
         select hash, time, content, preview_content, item_type, search_index, source,
                app_source, app_icon_path, title_color, icon, label,
-               {pinned_expr} as pinned, {pinned_at_expr} as pinned_at
+               {pinned_expr} as pinned, {pinned_at_expr} as pinned_at, {note_expr} as note
         from clipboard
         order by time asc, id asc
         "
@@ -272,6 +277,7 @@ pub(super) fn merge_clipboard_database(
                 row.get::<_, Option<i64>>(11)?.unwrap_or(0),
                 row.get::<_, Option<i64>>(12)?.unwrap_or(0),
                 row.get::<_, Option<i64>>(13)?.unwrap_or(0),
+                row.get::<_, String>(14)?,
             ))
         })
         .map_err(|err| err.to_string())?;
@@ -295,6 +301,7 @@ pub(super) fn merge_clipboard_database(
             label,
             pinned_raw,
             pinned_at_raw,
+            note,
         ) = row.map_err(|err| err.to_string())?;
         let pinned = i64::from(pinned_raw != 0);
         let pinned_at = if pinned != 0 { pinned_at_raw.max(0) } else { 0 };
@@ -314,9 +321,9 @@ pub(super) fn merge_clipboard_database(
                 "
                 insert or ignore into clipboard(
                     hash, time, content, preview_content, item_type, search_index, source,
-                    app_source, app_icon_path, title_color, icon, label, pinned, pinned_at
+                    app_source, app_icon_path, title_color, icon, label, pinned, pinned_at, note
                 )
-                values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                 ",
                 rusqlite::params![
                     hash,
@@ -332,7 +339,8 @@ pub(super) fn merge_clipboard_database(
                     icon,
                     label,
                     pinned,
-                    pinned_at
+                    pinned_at,
+                    note
                 ],
             )
             .map_err(|err| err.to_string())?;
@@ -349,6 +357,7 @@ pub(super) fn merge_clipboard_database(
                         app_icon_path = case when ?3 <> '' then ?3 else app_icon_path end,
                         title_color = case when ?4 <> '' then ?4 else title_color end,
                         label = max(label, ?5),
+                        note = case when note = '' then ?9 else note end,
                         pinned = max(pinned, ?6),
                         pinned_at = case
                             when max(pinned, ?6) = 0 then 0
@@ -364,7 +373,8 @@ pub(super) fn merge_clipboard_database(
                         label,
                         pinned,
                         pinned_at,
-                        hash
+                        hash,
+                        note
                     ],
                 )
                 .map_err(|err| err.to_string())?;

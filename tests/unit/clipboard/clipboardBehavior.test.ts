@@ -96,6 +96,7 @@ describe("clipboard behavior preferences", () => {
         expect(resolveClipboardShowPreferences({}, "old search", "favorite")).toEqual({
             activeTab: "all",
             linkAutoPreview: true,
+            panelOpacity: 35,
             pasteAsTextShortcut: DEFAULT_PASTE_AS_TEXT_SHORTCUT,
             quickInputEnabled: true,
             retainLastPosition: false,
@@ -110,6 +111,7 @@ describe("clipboard behavior preferences", () => {
     it("preserves retained search, tab, position, and custom shortcuts", () => {
         const config = {
             link_auto_preview: false,
+            clipboard_panel_opacity: 70,
             quick_input_enabled: false,
             retain_last_position: true,
             retain_search_history: true,
@@ -128,6 +130,7 @@ describe("clipboard behavior preferences", () => {
         )).toEqual({
             activeTab: "record-tag-5",
             linkAutoPreview: false,
+            panelOpacity: 70,
             pasteAsTextShortcut: "Ctrl+Shift+V",
             quickInputEnabled: false,
             retainLastPosition: true,
@@ -143,6 +146,7 @@ describe("clipboard behavior preferences", () => {
         expect(resolveClipboardShowPlan({
             activeTab: "all",
             linkAutoPreview: true,
+            panelOpacity: 35,
             pasteAsTextShortcut: "Shift+Enter",
             quickInputEnabled: true,
             retainLastPosition: true,

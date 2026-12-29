@@ -15,4 +15,5 @@ void vpaste_native_panel_show(const VPastePanelCallbacks *callbacks, const uint8
 void vpaste_native_panel_receive(const uint8_t *response, size_t length);
 void vpaste_native_panel_close(bool animated);
 bool vpaste_native_panel_activate(bool toggle);
+void vpaste_native_panel_set_background_opacity(double opacity);
 #endif

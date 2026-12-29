@@ -9,7 +9,7 @@ use std::sync::{
 
 const ITEM_COLUMNS: &str = "id, hash, time, content, preview_content, item_type, search_index,
     source, app_source, app_icon_path, source_is_remote, source_bundle_id, title_color, icon, label,
-    pinned, pinned_at";
+    pinned, pinned_at, note";
 const OCR_COLUMNS: &str = "hash, clipboard_id, status, text, error, manual, requested_at,
     request_id, engine_version";
 
@@ -406,6 +406,11 @@ mod tests {
             vec!["pinned-undo", "normal-newer"]
         );
 
+        conn.execute(
+            "UPDATE clipboard SET label = 1, note = 'saved' WHERE id = 21",
+            [],
+        )
+        .unwrap();
         let undo_id = remove("pinned-undo", Some(21)).unwrap();
         assert_eq!(
             engine::search_page("pin restore needle", 0, 10)
@@ -423,6 +428,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!((pinned, pinned_at), (1, 987654));
+        let note: String = conn
+            .query_row("SELECT note FROM clipboard WHERE id = 21", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(note, "saved");
         assert_eq!(
             engine::search_page("pin restore needle", 0, 10)
                 .unwrap()

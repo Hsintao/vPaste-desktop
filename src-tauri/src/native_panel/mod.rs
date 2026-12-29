@@ -29,7 +29,10 @@ use tauri::{AppHandle, Emitter, Listener, Manager};
 // Reuse the settings validator and parser, and translate the parsed key to AppKit.
 fn plain_text_menu_shortcut(keys: &crate::config::Shortcutkey) -> Option<Value> {
     let [_, _, plain] = crate::shortcut_bindings(keys);
-    menu_shortcut(plain.ok()??)
+    let crate::GlobalKey::Standard(key) = plain.ok()?? else {
+        return None;
+    };
+    menu_shortcut(key)
 }
 
 pub(crate) fn menu_shortcut(shortcut: crate::Shortcut) -> Option<Value> {
@@ -103,6 +106,7 @@ extern "C" {
     fn vpaste_native_panel_receive(response: *const u8, length: usize);
     fn vpaste_native_panel_close(animated: bool);
     fn vpaste_native_panel_activate(toggle: bool) -> bool;
+    fn vpaste_native_panel_set_background_opacity(opacity: f64);
     fn vpaste_native_panel_order_queue(
         window: *mut std::ffi::c_void,
         x: f64,
@@ -257,6 +261,7 @@ pub(crate) fn refresh_language(app: &AppHandle, config: &crate::config::Config) 
 
 pub(crate) fn open_onboarding(app: AppHandle) -> Result<(), String> {
     crate::panel_size::cancel(&app);
+    crate::panel_opacity::cancel(&app);
     let created = onboarding::open(&app)?;
     if !created {
         return show_default(app);
@@ -331,6 +336,15 @@ pub(crate) fn close_preview(app: &AppHandle) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
+pub(crate) fn set_background_opacity(app: &AppHandle, opacity: f64) -> Result<(), String> {
+    let clamped = opacity.clamp(0.0, 1.0);
+    app.run_on_main_thread(move || {
+        // SAFETY: AppKit thread; updates only the backdrop tint layer in place.
+        unsafe { vpaste_native_panel_set_background_opacity(clamped) };
+    })
+    .map_err(|error| error.to_string())
+}
+
 fn present(
     app: AppHandle,
     language: String,
@@ -353,7 +367,8 @@ fn present(
     history::watch(&app);
     app.clone()
         .run_on_main_thread(move || {
-            let preview = crate::panel_size::is_previewing();
+            let preview =
+                crate::panel_size::is_previewing() || crate::panel_opacity::is_previewing();
             // SAFETY: AppKit owns the controller. A normal wake focuses the
             // current surface; a shortcut toggles it. Size changes recreate it.
             if !preview
@@ -467,6 +482,7 @@ fn present(
                 "labels": crate::language::labels(&language),
                 "theme": theme,
                 "scale": scale,
+                "backgroundOpacity": crate::panel_opacity::fraction(),
                 "mousePasteMode": config.mouse_paste_mode,
                 "hoverPreviewEnabled": config.hover_preview_enabled,
                 "linkAutoPreview": config.link_auto_preview,
@@ -711,6 +727,8 @@ struct Request {
     favorite: bool,
     #[serde(default)]
     pinned: bool,
+    #[serde(default)]
+    note: String,
     #[serde(default)]
     tag_id: i64,
     #[serde(default)]
@@ -1114,6 +1132,12 @@ async fn dispatch(app: &AppHandle, r: &Request, open: u64) -> Result<Value, Stri
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
+        "set-note" => {
+            let note = r.note.clone();
+            let saved = blocking(move || crate::set_item_note(hash, note)).await?;
+            history::invalidate_record_tags();
+            Ok(json!({ "note": saved }))
+        }
         "pin" => {
             let pinned = r.pinned;
             let event_hash = hash.clone();
@@ -1512,6 +1536,7 @@ struct Card {
     favorite: bool,
     pinned: bool,
     pinned_at: u64,
+    note: String,
     tags: Vec<clipboard::item::ItemTag>,
     asset_path: String,
     animation_path: String,
@@ -1671,6 +1696,7 @@ fn display_card(hash: &str, width: u32) -> Result<(Card, Option<clipboard::item:
         favorite: item.label & 1 != 0,
         pinned: item.pinned,
         pinned_at: item.pinned_at,
+        note: item.note,
         tags: item.tags,
         asset_path,
         animation_path,

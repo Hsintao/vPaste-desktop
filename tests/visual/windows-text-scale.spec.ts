@@ -77,14 +77,14 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
                 });
 
                 test("main cards keep their footer accessible and a fresh show resets vertical scrolling", async ({ page }) => {
-                    const height = Math.min(302, Math.floor(1000 / (2 * textScale)));
+                    const height = Math.min(324, Math.floor(1000 / (2 * textScale)));
                     await page.setViewportSize({ width: 800, height });
                     await installProbe(page, "clipboard");
                     await page.goto("/clipboard");
                     const card = page.locator('[data-hash="text-scale-0"][class*="clipboard-card"]');
                     const container = page.locator("[class*='cards-container']").first();
                     await expect(card).toBeVisible();
-                    if (height < 302) {
+                    if (height < 324) {
                         expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual((await container.boundingBox())!.y);
                         await container.hover();
                         await page.mouse.wheel(0, 200);
@@ -92,7 +92,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
                         expect(await container.evaluate(node => node.scrollLeft)).toBe(0);
                     }
                     await expect.poll(async () => (await card.boundingBox())!.y + (await card.boundingBox())!.height).toBeLessThanOrEqual(height);
-                    if (height < 302) {
+                    if (height < 324) {
                         await page.evaluate(() => {
                             const probe = (window as ProbeWindow).__textScaleProbe;
                             probe.emit("window-hide"); probe.emit("window-parked"); probe.emit("window-show");

@@ -34,14 +34,42 @@ final class NativePanelContextMenuTests: XCTestCase {
   func testBaseActionsKeepExplicitFavoriteIntentAndSeparateDelete() {
     let menu = options(card("Text", favorite: true))
     XCTAssertEqual(menu.map(\.title), [
-      "Copy and paste", "Paste as plain text", "", "Preview", "Edit text", "", "Pin", "Remove favorite", "Tags", "", "Delete record",
+      "Copy and paste", "Copy", "Paste as plain text", "", "Preview", "Edit text", "", "Pin", "Remove favorite", "Add note…", "Tags", "", "Delete record",
     ])
     XCTAssertEqual(menu.map(\.action), [
-      .copyAndPaste, .pastePlainText, nil, .preview, .editText, nil, .pin(true), .favorite(false), nil, nil, .delete,
+      .copyAndPaste, .copy, .pastePlainText, nil, .preview, .editText, nil, .pin(true), .favorite(false), .editNote, nil, nil, .delete,
     ])
     XCTAssertTrue(options(card("Text")).contains { $0.action == .favorite(true) })
     XCTAssertTrue(menu.dropLast().last?.isSeparator == true)
     XCTAssertFalse(menu.map(\.title).contains("Copy as plain text"))
+  }
+
+  func testOffersNoteOnlyForFavoritesAndDecodesNote() throws {
+    XCTAssertFalse(options(card("Text")).contains { $0.action == .editNote })
+    let favorite = options(card("Text", favorite: true))
+    XCTAssertEqual(favorite.first { $0.action == .editNote }?.title, "Add note…")
+    var noted = card("Text", favorite: true)
+    noted.note = "Work"
+    XCTAssertEqual(try withLanguage("Chinese") { options(noted).first { $0.action == .editNote }?.title }, "编辑备注…")
+    let json = """
+      {"hash":"n","itemType":"Text","text":"body","source":"","sourceIcon":"", "remote":false,
+       "time":1,"color":"","favorite":true,"tags":[],"assetPath":"","animationPath":"",
+       "dimensions":"","mediaWidth":0,"mediaHeight":0,"displayTitle":"","displaySubtitle":"",
+       "displaySymbol":"","fileFormat":"","isGif":false,"rich":[],"note":"Decoded note"}
+      """
+    let decoded = try JSONDecoder().decode(PanelCard.self, from: Data(json.utf8))
+    XCTAssertEqual(decoded.note, "Decoded note")
+    try useLanguage("Chinese")
+    noted.note = ""
+    let view = PanelCardView(frame: NSRect(x: 0, y: 0, width: 260, height: 262))
+    view.configure(noted, placeholder: "", media: PanelMedia(), scale: 1,
+      query: "", selected: false)
+    XCTAssertEqual(view.headerTitleText, "文本")
+    noted.note = "Header note"
+    view.configure(noted, placeholder: "", media: PanelMedia(), scale: 1,
+      query: "", selected: false)
+    XCTAssertEqual(view.headerTitleText, "Header note")
+    view.releaseContent()
   }
 
   func testUnpinMenuPreservesFavoriteAndUsesTemplateSymbol() throws {
@@ -58,7 +86,7 @@ final class NativePanelContextMenuTests: XCTestCase {
   func testUsesNativeParityChineseLabels() throws {
     let menu = try withLanguage("Chinese") { options(card("Text")) }
     XCTAssertEqual(menu.filter { !$0.isSeparator }.map(\.title), [
-      "复制并粘贴", "粘贴为纯文本", "预览", "编辑文本", "置顶", "收藏", "标签", "删除记录",
+      "复制并粘贴", "仅复制", "粘贴为纯文本", "预览", "编辑文本", "置顶", "收藏", "标签", "删除记录",
     ])
     XCTAssertEqual(try withLanguage("Chinese") { options(card("Image")).first { $0.action == .viewImageText }?.title }, "识别图片文字")
     XCTAssertEqual(options(card("Image")).first { $0.action == .viewImageText }?.title, "Recognize text in image")
@@ -89,6 +117,7 @@ final class NativePanelContextMenuTests: XCTestCase {
     XCTAssertFalse(item.isEnabled)
     XCTAssertEqual(item.keyEquivalent, "")
     XCTAssertFalse(menu.contains { $0.action == .copyAndPaste })
+    XCTAssertFalse(menu.contains { $0.action == .copy })
   }
 
   func testNativeSectionsAndSymbolsForAllRecordTypes() throws {
@@ -271,7 +300,7 @@ final class NativePanelContextMenuTests: XCTestCase {
 
   func testAddsExportAndFolderActionsForASingleImageFile() {
     XCTAssertEqual(options(card("File", exportImage: true)).map(\.action), [
-      .copyAndPaste, nil, .preview, nil, .pin(true), .favorite(true), nil, .exportImage, .copyFolder, .openFolder, nil, .delete,
+      .copyAndPaste, .copy, nil, .preview, nil, .pin(true), .favorite(true), nil, .exportImage, .copyFolder, .openFolder, nil, .delete,
     ])
     XCTAssertFalse(options(card("File")).contains { $0.action == .exportImage })
     XCTAssertTrue(options(card("Image", exportImage: true)).contains { $0.action == .exportImage })

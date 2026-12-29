@@ -23,7 +23,7 @@ async function showColorSample(page: Page, hash: string) {
     const index = hash === "plain" ? samples.length : samples.findIndex(sample => sample.id === hash);
     // Virtualized cards outside the resident range have no DOM to scroll into view.
     await page.locator('[class*="cards-container"]').evaluate((element, index) => {
-        element.scrollLeft = index * 236;
+        element.scrollLeft = index * 270;
     }, index);
     const card = page.locator(`[data-hash="${hash}"]`);
     await expect(card).toBeVisible();
@@ -43,7 +43,7 @@ async function decodedOfficePicture(picture: Locator, source: string) {
 
 async function openFixture(page: Page, theme: "light" | "dark", officeSamples: Array<{ id: string; html: string; text: string }> = []) {
     await page.emulateMedia({ colorScheme: theme });
-    await page.setViewportSize({ width: 1200, height: 302 });
+    await page.setViewportSize({ width: 1200, height: 324 });
     await page.addInitScript(({ samples, theme }) => {
         let id = 0;
         const callbacks = new Map<number, (event: unknown) => void>();
@@ -95,7 +95,7 @@ for (const theme of ["light", "dark"] as const) {
         for (const [sampleIndex, sample] of officeSamples.entries()) {
             // These fixtures follow the color samples and are initially virtualized.
             await page.locator('[class*="cards-container"]').evaluate((element, index) => {
-                element.scrollLeft = index * 236;
+                element.scrollLeft = index * 270;
             }, samples.length + sampleIndex);
             const card = page.locator(`[data-hash="${sample.id}"]`);
             await card.scrollIntoViewIfNeeded();
@@ -191,6 +191,9 @@ for (const theme of ["light", "dark"] as const) {
             const canvas = card.locator('[class*="card-preview-rich"]');
             await expect(canvas).toHaveAttribute("data-rich-canvas", id === "light-ink" ? "dark" : "light");
             await expect(canvas).toHaveCSS("color-scheme", id === "light-ink" ? "dark" : "light");
+            if (id !== "light-ink") {
+                await expect(canvas).toHaveCSS("background-color", "rgb(211, 212, 211)");
+            }
         }
     });
 

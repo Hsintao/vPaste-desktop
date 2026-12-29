@@ -249,7 +249,7 @@ test("settings display one compact fixed category shortcut on each platform", as
         await expect(row).not.toContainText("Shift");
         await expect(row.getByRole("button")).toHaveCount(0);
         const value = row.locator('[class*="shortcut-static"]');
-        await expect(value).toHaveCSS("width", "148px");
+        await expect(value).toHaveCSS("width", "168px");
         expect(await value.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`category-shortcut-${platform}.png`), animations: "disabled" });
     }
@@ -264,4 +264,46 @@ test("database order overrides local cache and order notifications preserve sele
     await expect.poll(() => categoryNames(page)).toEqual(["全部", "收藏", "空分类", "文字分类", "记录标签"]);
     await expect(activeTab(page)).toContainText("全部");
     expect(await page.evaluate(() => (window as NavigationProbe).__tabNavigation.calls.filter(call => call.command === "search").length)).toBe(searches);
+});
+
+test("centers the search and category navigation group horizontally without overlapping actions", async ({ page }) => {
+    await openClipboard(page, false);
+    await page.setViewportSize({ width: 1280, height: 520 });
+    const nav = page.getByTestId("clipboard-header-nav");
+    const header = page.locator('[class*="clipboard-header"]');
+    const actions = page.locator('[class*="header-actions"]');
+
+    const measure = async () => {
+        const [navBox, headerBox, actionsBox] = await Promise.all([
+            nav.boundingBox(),
+            header.boundingBox(),
+            actions.boundingBox(),
+        ]);
+        return { navBox: navBox!, headerBox: headerBox!, actionsBox: actionsBox! };
+    };
+
+    await expect.poll(async () => {
+        const { navBox, headerBox } = await measure();
+        return Math.abs((navBox.x + navBox.width / 2) - (headerBox.x + headerBox.width / 2));
+    }).toBeLessThanOrEqual(2);
+
+    const closed = await measure();
+    expect(closed.navBox.x + closed.navBox.width).toBeLessThanOrEqual(closed.actionsBox.x - 9);
+
+    await page.getByRole("button", { name: "搜索" }).click();
+    await expect(page.getByRole("textbox", { name: "搜索" })).toBeVisible();
+    await expect.poll(async () => {
+        const { navBox, headerBox } = await measure();
+        return Math.abs((navBox.x + navBox.width / 2) - (headerBox.x + headerBox.width / 2));
+    }).toBeLessThanOrEqual(2);
+
+    const opened = await measure();
+    expect(opened.navBox.x + opened.navBox.width).toBeLessThanOrEqual(opened.actionsBox.x - 9);
+
+    await openClipboard(page, false, 10);
+    const overflow = await measure();
+    expect(Math.abs(overflow.navBox.x - (overflow.headerBox.x + 28))).toBeLessThanOrEqual(2);
+    expect(overflow.navBox.x + overflow.navBox.width).toBeLessThanOrEqual(overflow.actionsBox.x - 9);
+    const scrollable = await page.locator('[class*="header-tabs-scroll"]').evaluate(el => el.scrollWidth > el.clientWidth);
+    expect(scrollable).toBe(true);
 });

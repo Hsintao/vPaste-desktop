@@ -137,7 +137,7 @@ export default function DeveloperTutorialWindow() {
         <div className={styles.content}>
             {preview && (!preview.embedded || shown) ? <TutorialOverlay key={run} t={t} logoSrc={appIcon}
                 platform={preview.platform}
-                shortcutText={formatShortcutLabel(preview.shortcut, preview.platform === "mac")}
+                shortcutText={formatShortcutLabel(preview.shortcut, preview.platform === "mac", t)}
                 permissions={buildTutorialPermissions(permissions, t)}
                 filters={buildTutorialFilterTabs(tabs, t)}
                 onToggleFilter={toggleFilter}

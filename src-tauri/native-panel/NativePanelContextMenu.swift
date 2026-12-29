@@ -2,8 +2,8 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum PanelMenuAction: Equatable {
-  case copyAndPaste, pastePlainText
-  case preview, editText, viewImageText, pin(Bool), favorite(Bool), createTag, retryTags
+  case copyAndPaste, copy, pastePlainText
+  case preview, editText, viewImageText, pin(Bool), favorite(Bool), editNote, createTag, retryTags
   case assignTag(PanelTag), removeAllTags, removeTag(PanelTag)
   case exportImage, openFolder, copyFolder, copyColor(String), delete
 }
@@ -54,6 +54,8 @@ struct PanelColorOption: Decodable, Equatable {
 
 enum PanelContextMenu {
   private static let labels: [String: String] = [
+    "addNote": "Add note…",
+    "editNote": "Edit note…",
     "copyAndPaste": "Copy and paste",
     "preview": "Preview",
     "editText": "Edit text",
@@ -214,6 +216,7 @@ enum PanelContextMenu {
     if !queueActive {
       paste.append(PanelMenuOption(title: label("copyAndPaste"), action: .copyAndPaste,
         icon: .symbol("doc.on.clipboard")))
+      paste.append(PanelMenuOption(title: PanelLanguage.text("Copy only", english: "Copy"), action: .copy, icon: .symbol("doc.on.doc")))
     }
     if isTextLike(card.itemType) {
       paste.append(PanelMenuOption(title: label("pastePlainText"), action: .pastePlainText,
@@ -236,6 +239,11 @@ enum PanelContextMenu {
         action: .favorite(!card.favorite), icon: .symbol(card.favorite ? "star.slash" : "star")),
     ]
 
+    if card.favorite {
+      let hasNote = !card.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      organize.append(PanelMenuOption(title: label(hasNote ? "editNote" : "addNote"),
+        action: .editNote, icon: .symbol("square.and.pencil")))
+    }
     let tagOptions: [PanelMenuOption]
     switch tags {
     case .loading:
@@ -410,5 +418,22 @@ enum PanelMenuSheets {
   // Called only after a successful export, as the WebView does.
   static func rememberExportDirectory(of url: URL) {
     UserDefaults.standard.set(url.deletingLastPathComponent().path, forKey: exportDirectoryKey)
+  }
+}
+
+final class PanelNoteLengthFormatter: Formatter {
+  let maxLength: Int
+  init(maxLength: Int) { self.maxLength = maxLength; super.init() }
+  required init?(coder: NSCoder) { self.maxLength = 120; super.init(coder: coder) }
+  override func string(for obj: Any?) -> String? { obj as? String }
+  override func getObjectValue(_ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for string: String,
+    errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+    obj?.pointee = string as NSString
+    return true
+  }
+  override func isPartialStringValid(_ partialString: String,
+    newEditingString newString: AutoreleasingUnsafeMutablePointer<NSString?>?,
+    errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+    partialString.count <= maxLength
   }
 }

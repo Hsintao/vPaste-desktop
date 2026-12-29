@@ -81,6 +81,8 @@ pub struct Config {
     // None uses the default 50% transparency; valid range is 0..=100 (Windows WinUI 3 only).
     #[serde(default)]
     pub winui_panel_transparency: Option<u8>,
+    #[serde(default = "default_panel_opacity")]
+    pub clipboard_panel_opacity: u8,
     #[serde(default)]
     pub hover_preview_enabled: bool,
     #[serde(default = "default_true")]
@@ -126,6 +128,7 @@ impl Default for Config {
             mouse_paste_mode: MousePasteMode::Single,
             clipboard_panel_size: None,
             winui_panel_transparency: None,
+            clipboard_panel_opacity: default_panel_opacity(),
             hover_preview_enabled: false,
             sensitive_content_protection: true,
             hide_in_screen_capture: default_hide_in_screen_capture(),
@@ -160,6 +163,10 @@ fn default_true() -> bool {
 /// `DEFAULT_CONFIG` in src/config/settingsTypes.ts.
 fn default_hide_in_screen_capture() -> bool {
     false
+}
+
+fn default_panel_opacity() -> u8 {
+    crate::panel_opacity::DEFAULT_PANEL_OPACITY
 }
 
 fn default_theme_mode() -> String {

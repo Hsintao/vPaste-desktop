@@ -48,6 +48,7 @@ function item(
 function actions(): ClipboardContextMenuActions {
     return {
         onAssignTag: vi.fn(),
+        onCopyOnly: vi.fn(),
         onCopyColor: vi.fn(),
         onCopyContainingFolder: vi.fn(),
         onCreateRecordTag: vi.fn(),
@@ -66,6 +67,29 @@ function actions(): ClipboardContextMenuActions {
 }
 
 const t = (key: string) => key;
+
+describe("favorite note menu entry", () => {
+    const noted = (favorite: boolean, note: string) => new Item(
+        1, "h", ItemType.Text, "c", 0, undefined, "", "", favorite ? 1 : 0,
+        "", "", "", [], undefined, false, undefined, false, 0, note,
+    );
+    const labels = (target: Item, withHandler = true) => buildClipboardContextMenuOptions({
+        actions: { ...actions(), ...(withHandler ? { onEditNote: vi.fn() } : {}) },
+        colorOptions: [], currentItemTags: [], item: target, t,
+    }).map(option => option.label);
+
+    it("offers add/edit note only for favorites", () => {
+        expect(labels(noted(false, ""))).not.toContain("menu.addNote");
+        expect(labels(noted(true, ""))).toContain("menu.addNote");
+        expect(labels(noted(true, "work"))).toContain("menu.editNote");
+    });
+
+    it("hides the note from the header once the item is no longer a favorite", () => {
+        expect(noted(true, " work ").getDisplayNote()).toBe("work");
+        expect(noted(false, "work").getDisplayNote()).toBe("");
+        expect(noted(false, "work").getNote()).toBe("work");
+    });
+});
 
 describe("buildClipboardContextMenuOptions", () => {
     it.each(Object.values(ItemType))("offers image text only for saved Image items, not %s", type => {
@@ -100,6 +124,7 @@ describe("buildClipboardContextMenuOptions", () => {
             "menu.removeFavorite",
             "menu.addRecordTag",
             "menu.pastePlainText",
+            "menu.copyOnly",
             "menu.deleteRecord",
         ]);
 
@@ -112,6 +137,7 @@ describe("buildClipboardContextMenuOptions", () => {
         expect(callbacks.onToggleFavorite).toHaveBeenCalledWith(target);
         expect(callbacks.onCreateRecordTag).toHaveBeenCalledWith(target);
         expect(callbacks.onPastePlainText).toHaveBeenCalledWith(target);
+        expect(callbacks.onCopyOnly).toHaveBeenCalledWith(target);
         expect(callbacks.onDelete).toHaveBeenCalledWith(target);
     });
 
@@ -168,6 +194,7 @@ describe("buildClipboardContextMenuOptions", () => {
             "menu.exportImage",
             "menu.openContainingFolder",
             "menu.copyContainingFolder",
+            "menu.copyOnly",
             "menu.deleteRecord",
         ]);
     });

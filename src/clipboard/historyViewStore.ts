@@ -151,7 +151,7 @@ export class HistoryViewStore {
         return new Item(row.id, row.hash, row.itemType, row.content, row.time, row.titleColor,
             row.previewContent, row.textContent, row.label, row.appSource, row.appIconPath,
             row.richHtml, row.tags ?? [], card.richRender ?? undefined, true, row.sourceMetadata,
-            Boolean(row.pinned), Number(row.pinned ? row.pinnedAt ?? 0 : 0));
+            Boolean(row.pinned), Number(row.pinned ? row.pinnedAt ?? 0 : 0), row.note ?? "");
     }
 
     async actionItem(hash: string): Promise<Item | undefined> {

@@ -156,11 +156,15 @@ private:
 
 constexpr wchar_t kWindowClass[] = L"VPasteWinUiExperimentWindow";
 constexpr int kWindowWidth = 980;
-constexpr double kPanelHeight = 302;
-constexpr double kHeaderHeight = 48;
+constexpr double kPanelHeight = 324;
+constexpr double kHeaderHeight = 44;
 constexpr double kHeaderInset = 28;
-constexpr double kCardWidth = 220;
-constexpr double kCardHeight = 230;
+constexpr double kCardWidth = 260;
+constexpr double kCardHeight = 262;
+constexpr double kCardGap = 10;
+constexpr double kCardHalfGap = kCardGap / 2;
+constexpr double kCardInset = 10;
+constexpr double kCardVerticalPadding = 9;
 constexpr double kCardRadius = 14;
 constexpr double kCardHeaderHeight = 48;
 constexpr DWORD kDockedWindowStyle = WS_POPUP | WS_THICKFRAME | WS_SYSMENU;
@@ -275,6 +279,7 @@ struct HistoryRowVisual {
     bool isRichText = false;
     bool pinned = false;
     bool favorite = false;
+    winrt::hstring note;
     winrt::Microsoft::UI::Xaml::Controls::MenuFlyout contextMenu{nullptr};
     winrt::Windows::Data::Json::JsonObject pendingMenuActions{nullptr};
 };
@@ -285,6 +290,7 @@ struct Panel {
     winrt::Microsoft::UI::Xaml::Controls::Grid root{nullptr};
     std::shared_ptr<vpaste::winui::MenuOpeningInput> menuInput;
     winrt::Microsoft::UI::Xaml::Controls::Grid header{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Grid navGroup{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Grid shadowReceiver{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Grid dockHost{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Border topBorder{nullptr};
@@ -339,6 +345,7 @@ struct Panel {
     winrt::Microsoft::UI::Xaml::Controls::TextBlock selectionTitle{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock selectionCount{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ContentDialog deletionDialog{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ContentDialog noteDialog{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::InfoBar feedback{nullptr}, staleHistory{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button queueAdd{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button undoDelete{nullptr};
@@ -375,10 +382,12 @@ bool PanelVisible() {
     return g_panel.dockMotion && g_panel.dockMotion->Visible() && IsWindowVisible(g_panel.window);
 }
 void SyncTabIndicator();
+bool g_noteEditorOpen = false;
 bool NativeEditorOpen() {
     return (g_panel.filterEditor && g_panel.filterEditor->IsOpen()) ||
         (g_panel.recordTagEditor && g_panel.recordTagEditor->IsOpen()) ||
-        (g_panel.appActions && g_panel.appActions->ModalOpen());
+        (g_panel.appActions && g_panel.appActions->ModalOpen()) ||
+        g_noteEditorOpen;
 }
 std::uint64_t g_searchSubmitRequestId = 0;
 winrt::hstring g_searchText;
@@ -915,6 +924,39 @@ void SetSearchText(winrt::hstring const &text) {
 }
 void ApplyCardPresenterChrome(winrt::Microsoft::UI::Xaml::DependencyObject const &container,
                               bool contrast);
+void SyncHeaderCentering() {
+    using namespace winrt::Microsoft::UI::Xaml;
+    if (!g_panel.header || !g_panel.navGroup || !g_panel.commands || !g_panel.filterStrip) return;
+    if (g_panel.header.ColumnDefinitions().Size() < 3) return;
+    const double headerWidth = g_panel.header.ActualWidth() > 0
+        ? g_panel.header.ActualWidth()
+        : (g_panel.root ? g_panel.root.Width() : 0.0);
+    if (headerWidth <= 0) return;
+    const double inset = g_panel.header.Padding().Left;
+    const double spacing = g_panel.navGroup.ColumnSpacing();
+    const double innerWidth = std::max(0.0, headerWidth - inset * 2.0);
+    const double commandsWidth = g_panel.commands.ActualWidth() > 0
+        ? g_panel.commands.ActualWidth()
+        : g_panel.commands.DesiredSize().Width;
+    const double commandsTotal = commandsWidth + g_panel.commands.Margin().Left;
+    const double searchWidth = (g_panel.searchField && g_panel.searchField.Visibility() == Visibility::Visible)
+        ? g_panel.searchField.Width()
+        : 28.0;
+    const double stripWidth = g_panel.filterStrip.ActualWidth() > 0
+        ? g_panel.filterStrip.ActualWidth()
+        : g_panel.filterStrip.DesiredSize().Width;
+    const double fixedWidth = g_panel.filter ? g_panel.filter.ActualWidth() : 0.0;
+    const double divider = g_panel.tabDivider && g_panel.tabDivider.Visibility() == Visibility::Visible ? 17 : 8;
+    const double naturalNavWidth = searchWidth + spacing + fixedWidth + divider + stripWidth;
+    const double maxBalance = std::max(0.0, innerWidth - commandsTotal - naturalNavWidth);
+    const double leadingBalance = std::min(commandsTotal, maxBalance);
+    auto leadingColumn = g_panel.header.ColumnDefinitions().GetAt(0);
+    if (leadingColumn.Width().GridUnitType != GridUnitType::Pixel ||
+        std::abs(leadingColumn.Width().Value - leadingBalance) > 0.5) {
+        leadingColumn.Width(GridLength{leadingBalance, GridUnitType::Pixel});
+    }
+}
+
 void UpdateSearchWidth() {
     if (g_panel.searchField && g_panel.root) {
         const double width = g_panel.root.Width();
@@ -931,17 +973,22 @@ void UpdateSearchWidth() {
             if (currentPadding.Left != inset || currentPadding.Right != inset) {
                 g_panel.header.Padding(winrt::Microsoft::UI::Xaml::Thickness{inset, 0, inset, 0});
             }
-            const double nextColumnSpacing = ultraNarrow ? 6.0 : 10.0;
-            if (g_panel.header.ColumnSpacing() != nextColumnSpacing) {
-                g_panel.header.ColumnSpacing(nextColumnSpacing);
-            }
+        }
+        const double nextColumnSpacing = ultraNarrow ? 6.0 : 10.0;
+        if (g_panel.navGroup && g_panel.navGroup.ColumnSpacing() != nextColumnSpacing) {
+            g_panel.navGroup.ColumnSpacing(nextColumnSpacing);
         }
         if (g_panel.commands) {
             const double nextCommandSpacing = ultraNarrow ? 6.0 : 8.0;
             if (g_panel.commands.Spacing() != nextCommandSpacing) {
                 g_panel.commands.Spacing(nextCommandSpacing);
             }
+            const auto currentMargin = g_panel.commands.Margin();
+            if (currentMargin.Left != nextColumnSpacing) {
+                g_panel.commands.Margin(winrt::Microsoft::UI::Xaml::Thickness{nextColumnSpacing, 0, 0, 0});
+            }
         }
+        SyncHeaderCentering();
     }
 }
 
@@ -1044,13 +1091,29 @@ void ApplyWindowBorderPolicy(bool contrast = vpaste::winui::HighContrastEnabled(
     }
 }
 
+std::uint8_t ClampBackgroundOpacity(double value) {
+    if (!std::isfinite(value)) return 35;
+    const double clamped = std::clamp(value, 0.0, 100.0);
+    return static_cast<std::uint8_t>(std::lround(clamped));
+}
+
+winrt::Windows::UI::Color BackgroundTintColor(std::uint8_t opacity, bool dark) {
+    if (opacity == 0) return winrt::Windows::UI::Color{0, 0, 0, 0};
+    const double maxAlpha = dark ? 248.0 : 244.0;
+    const auto alpha = static_cast<std::uint8_t>(
+        std::clamp(std::lround((static_cast<double>(opacity) / 100.0) * maxAlpha), 0L, 255L));
+    return dark
+        ? winrt::Windows::UI::Color{alpha, 23, 27, 34}
+        : winrt::Windows::UI::Color{alpha, 246, 247, 249};
+}
+
 void ApplyWindowTheme(bool contrast = vpaste::winui::HighContrastEnabled()) {
     if (!g_panel.windowCanvas) return;
     const bool dark = IsDarkTheme();
     g_panel.windowCanvas.Color(contrast
         ? winrt::Windows::UI::ViewManagement::UISettings().GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::Background)
         : g_panel.acrylicBackdrop
-        ? winrt::Windows::UI::Color{0, 0, 0, 0}
+        ? BackgroundTintColor(g_behavior.backgroundOpacity, dark)
         : dark ? Rgb(23, 27, 34) : Rgb(246, 247, 249));
     if (g_panel.window) {
         const BOOL darkCaption = dark;
@@ -1443,6 +1506,7 @@ void ApplyRowTheme(bool contrast = vpaste::winui::HighContrastEnabled()) {
     vpaste::winui::ApplyElevation(g_panel.header, vpaste::winui::HeaderElevation, contrast, g_panel.shadowReceiver);
     vpaste::winui::ApplyElevation(g_panel.selectionBar, vpaste::winui::HoveredCardElevation, contrast, g_panel.shadowReceiver);
     if (g_panel.deletionDialog) g_panel.deletionDialog.RequestedTheme(EffectivePanelTheme(g_panel.root.RequestedTheme()));
+    if (g_panel.noteDialog) g_panel.noteDialog.RequestedTheme(EffectivePanelTheme(g_panel.root.RequestedTheme()));
     if (g_panel.history) g_panel.history.Background(nullptr);
     if (g_panel.status) vpaste::winui::ApplyStyle(g_panel.status, L"VPaste.Secondary");
     for (std::size_t index = 0; index < g_panel.rows.size(); ++index) {
@@ -1736,6 +1800,7 @@ void ApplyBehavior(std::string const &bytes) {
     next.tabSelection = data.GetNamedBoolean(L"tabSelection", true);
     next.hoverPreview = data.GetNamedBoolean(L"hoverPreview", false);
     next.linkAutoPreview = data.GetNamedBoolean(L"linkAutoPreview", true);
+    next.backgroundOpacity = ClampBackgroundOpacity(data.GetNamedNumber(L"backgroundOpacity", 35.0));
     next.plainShortcut = std::wstring{data.GetNamedString(L"plainShortcut", L"Shift+Enter")};
     next.plainBinding = vpaste::winui::ParseKeyBinding(next.plainShortcut);
     const bool linkAutoPreviewChanged = g_behavior.linkAutoPreview != next.linkAutoPreview;
@@ -1775,6 +1840,7 @@ void ApplyBehavior(std::string const &bytes) {
     g_searchSubmitRequestId = 0;
     ShowAltHints(false);
     UpdateShortcutLabels();
+    ApplyWindowTheme();
 }
 
 void DismissFeedback() {
@@ -2519,7 +2585,10 @@ void SyncTabIndicator() {
     g_panel.indicatorInScroll = inScroll;
 }
 
-void StyleDynamicTab(winrt::Microsoft::UI::Xaml::Controls::SelectorBarItem const &tab, winrt::hstring const &name) {
+void StyleDynamicTab(winrt::Microsoft::UI::Xaml::Controls::SelectorBarItem const &tab,
+    winrt::hstring const &name, const wchar_t *lucidePath = nullptr) {
+    if (lucidePath) tab.Icon(vpaste::winui::HeaderIcon(lucidePath, 16.0));
+    else tab.Icon(nullptr);
     tab.Text(name); tab.FontSize(vpaste::winui::TabFontSize); tab.MinHeight(kHeaderHeight);
     tab.MinWidth(58); tab.MaxWidth(vpaste::winui::TabMaxWidth);
     tab.Padding(winrt::Microsoft::UI::Xaml::Thickness{10, 0, 10, 0});
@@ -2699,7 +2768,10 @@ void RebuildDynamicTabs() {
         tab.Tag(winrt::box_value(contentKey));
         if (filter != filters.end()) {
             const auto draft = *filter;
-            StyleDynamicTab(tab, draft.GetNamedString(L"name"));
+            const auto tabName = std::wstring{draft.GetNamedString(L"name")};
+            const auto presentation = vpaste::winui::ResolveTutorialTabPresentation(
+                id, tabName, vpaste::winui::SelectedNameEmoji(tabName));
+            StyleDynamicTab(tab, winrt::hstring{presentation.label}, presentation.iconPath);
             edit.Text(Text(L"Edit filter")); remove.Text(Text(L"Delete filter"));
             edit.Click([draft](auto const &, auto const &) { ShowFilterEditor(draft); });
             remove.Click([draft](auto const &, auto const &) { (void)ConfirmDeleteTab(std::wstring{draft.GetNamedString(L"id")}); });
@@ -3382,7 +3454,7 @@ bool HandleMainKey(vpaste::winui::MainKeyInput input,
     case MainKeyAction::PreviousPage: {
         if (g_queueSelectionMode) return false;
         BindHistoryScroll();
-        const auto page = HistoryPageStep(g_panel.historyScroll ? g_panel.historyScroll.ViewportWidth() : kCardWidth, kCardWidth + 16);
+        const auto page = HistoryPageStep(g_panel.historyScroll ? g_panel.historyScroll.ViewportWidth() : kCardWidth, kCardWidth + kCardGap);
         const auto distance = result.action == MainKeyAction::FirstCard ? -static_cast<int>(g_hashes.size())
             : result.action == MainKeyAction::LastCard ? static_cast<int>(g_hashes.size())
             : result.action == MainKeyAction::NextPage ? page : -page;
@@ -3812,6 +3884,87 @@ void UndoHistoryRemoval() {
     UpdateHistoryRemovalUndo();
 }
 
+void UpdateCardHeaderTitle(HistoryRowVisual &row) {
+    if (!row.type) return;
+    const auto effectiveType = row.visualType.empty() ? row.itemType : row.visualType;
+    const auto typeLabel = ItemTypeLabel(effectiveType);
+    const bool showNote = row.favorite && !row.note.empty();
+    row.type.Text(showNote ? row.note : typeLabel);
+    if (row.header) {
+        if (showNote) {
+            winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(
+                row.header, winrt::box_value(row.note + L" (" + typeLabel + L")"));
+        } else {
+            winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(row.header, nullptr);
+        }
+    }
+}
+
+winrt::fire_and_forget EditCardNote(std::wstring hash) {
+    const auto card = FindCard(hash);
+    if (g_queueSelectionMode || g_panel.tagManagerViewActive || g_deleteConfirmationOpen ||
+        g_noteEditorOpen || NativeEditorOpen() || !HistoryRowsCurrent() || !card || !card->favorite ||
+        (g_panel.cardDrag && g_panel.cardDrag->Active())) co_return;
+    const CardTarget target{hash, card->recordId};
+    const std::wstring existingNote{card->note};
+    const bool hasExistingNote = !existingNote.empty();
+    using namespace winrt::Microsoft::UI::Xaml;
+    using namespace winrt::Microsoft::UI::Xaml::Controls;
+    const auto restoreFocus = EditorFocusReturn({}, hash);
+    g_searchSubmitRequestId = 0;
+    CancelHoverPreview();
+    (void)SendRequest(L"previewDismiss");
+    ContentDialog dialog{nullptr};
+    g_noteEditorOpen = true;
+    try {
+        dialog = ContentDialog{};
+        dialog.XamlRoot(g_panel.root.XamlRoot());
+        dialog.RequestedTheme(EffectivePanelTheme(g_panel.root.RequestedTheme()));
+        dialog.Title(winrt::box_value(hasExistingNote ? Text(L"Edit Note") : Text(L"Add Note")));
+        TextBox input;
+        input.Text(existingNote);
+        input.MaxLength(120);
+        input.AcceptsReturn(false);
+        input.PlaceholderText(Text(L"Enter note text to display in the color bar"));
+        input.MinWidth(280);
+        StackPanel body;
+        body.Spacing(6);
+        body.Children().Append(input);
+        TextBlock hint = MakeText(Text(L"Note text is shown in the card's color bar. Leave blank to clear."), 12);
+        vpaste::winui::ApplyStyle(hint, L"VPaste.Secondary");
+        body.Children().Append(hint);
+        dialog.Content(body);
+        dialog.PrimaryButtonText(Text(L"Save"));
+        dialog.CloseButtonText(Text(L"Cancel"));
+        if (hasExistingNote) dialog.SecondaryButtonText(Text(L"Clear Note"));
+        dialog.DefaultButton(ContentDialogButton::Primary);
+        dialog.Opened([input](auto const &, auto const &) {
+            input.Focus(FocusState::Programmatic);
+            input.Select(static_cast<std::int32_t>(input.Text().size()), 0);
+        });
+        g_panel.noteDialog = dialog;
+        const auto result = co_await dialog.ShowAsync();
+        if (g_panel.noteDialog != dialog) co_return;
+        if ((result == ContentDialogResult::Primary || result == ContentDialogResult::Secondary) &&
+            PanelVisible() && !g_queueSelectionMode) {
+            if (!HistoryRowsCurrent() || !FindCard(target)) {
+                ShowFeedback(Text(L"History changed. Refresh to reload."), true);
+            } else {
+                const std::wstring nextNote = result == ContentDialogResult::Secondary
+                    ? std::wstring{} : std::wstring{input.Text()};
+                if (!SendRequest(L"setNote", target.hash, false, 0, {}, {}, 0, nextNote))
+                    ShowFeedback(Text(L"Could not save note. Try again."), true);
+            }
+        }
+    } catch (winrt::hresult_error const &error) {
+        if (g_panel.noteDialog && g_panel.noteDialog != dialog) co_return;
+        ShowFeedback(error.message(), true);
+    }
+    g_panel.noteDialog = nullptr;
+    g_noteEditorOpen = false;
+    restoreFocus();
+}
+
 void EditSelectedItem() {
     if (g_queueSelectionMode || !HistoryRowsCurrent() || g_selectedHash.empty()) return;
     const auto found = std::find(g_hashes.begin(), g_hashes.end(), g_selectedHash);
@@ -3832,6 +3985,7 @@ void TriggerFavoriteChange(CardTarget const &target, bool nextFavorite) {
         return;
     }
     card->favorite = nextFavorite;
+    UpdateCardHeaderTitle(*card);
     const auto index = static_cast<std::size_t>(card - g_panel.rows.data());
     if (index < g_favorites.size()) g_favorites[index] = nextFavorite;
     StyleFavoriteGlyph(*card, vpaste::winui::HighContrastEnabled());
@@ -3952,6 +4106,11 @@ winrt::Microsoft::UI::Xaml::Controls::MenuFlyout EnsureCardContextMenu(
         if (g_queueSelectionMode) ToggleQueueCardPreview(target.hash);
         else (void)SendCardAction(L"previewToggle", target.hash, {});
     });
+    items.Append(MakeCardMenuItem(flyout, Text(L"Copy only"), CardArtwork::Copy, L"Ctrl+C",
+        [rowHash, requestCardAction] { (void)requestCardAction(L"copy", rowHash, {}); }));
+    const auto noteItem = MakeCardMenuItem(flyout, Text(L"Add note…"), CardArtwork::Edit, {},
+        [target] { if (FindCard(target)) EditCardNote(target.hash); });
+    items.Append(noteItem);
     items.Append(previewItem);
     MenuFlyoutSeparator shortcutSeparator;
     ApplyStyle(shortcutSeparator, L"VPaste.CardMenuSeparator");
@@ -3981,6 +4140,7 @@ winrt::Microsoft::UI::Xaml::Controls::MenuFlyout EnsureCardContextMenu(
     const auto hidden = std::make_shared<std::vector<MenuFlyoutItemBase>>();
     flyout.Opening([target, tagSlot, refreshTags, keyboardMenu, hidden, plainShortcut,
                     pinLabel, pinArtwork, pinIntent, pin = winrt::make_weak(pinItem),
+                    note = winrt::make_weak(noteItem),
                     favoriteLabel, favoriteArtwork, favoriteIntent, favorite = winrt::make_weak(favoriteItem),
                     preview = winrt::make_weak(previewItem)](auto const &sender, auto const &) {
         *keyboardMenu = g_panel.menuInput->keyboardGesture;
@@ -3994,6 +4154,10 @@ winrt::Microsoft::UI::Xaml::Controls::MenuFlyout EnsureCardContextMenu(
                 *pinIntent = card->pinned;
                 SetCardShortcutLabel(button, pinLabel(*pinIntent), L"P");
                 SetCardShortcutIcon(button, pinArtwork(*pinIntent));
+            }
+            if (const auto editNote = note.get()) {
+                editNote.Visibility(card->favorite ? Visibility::Visible : Visibility::Collapsed);
+                editNote.Text(card->note.empty() ? Text(L"Add note…") : Text(L"Edit note…"));
             }
             if (const auto button = favorite.get(); button && *favoriteIntent != card->favorite) {
                 *favoriteIntent = card->favorite;
@@ -4169,6 +4333,8 @@ void ApplyResponse(const std::string &bytes) {
                 if (g_panel.recordTagEditor) g_panel.recordTagEditor->Hide();
                 g_deleteConfirmationOpen = false;
                 if (const auto dialog = std::exchange(g_panel.deletionDialog, nullptr)) dialog.Hide();
+                g_noteEditorOpen = false;
+                if (const auto dialog = std::exchange(g_panel.noteDialog, nullptr)) dialog.Hide();
                 (void)SendRequest(L"previewDismiss");
                 auto view = std::make_unique<vpaste::winui::OnboardingView>(data,
                     [](auto operation, auto const &payload) { return SendEditorRequest(operation, payload); });
@@ -4214,6 +4380,8 @@ void ApplyResponse(const std::string &bytes) {
             // even if its Primary result is already queued for continuation.
             g_deleteConfirmationOpen = false;
             if (const auto dialog = std::exchange(g_panel.deletionDialog, nullptr)) dialog.Hide();
+            g_noteEditorOpen = false;
+            if (const auto dialog = std::exchange(g_panel.noteDialog, nullptr)) dialog.Hide();
             g_queueSelectionAddRequest = 0;
             g_queueSelectionAdding = false;
             g_queueSubmittedHashes.clear();
@@ -4612,7 +4780,7 @@ void ApplyResponse(const std::string &bytes) {
                 return;
             }
             if (operation == L"copy" || operation == L"paste" || operation == L"favorite" ||
-                operation == L"delete" || operation == L"edit" ||
+                operation == L"setNote" || operation == L"delete" || operation == L"edit" ||
                 operation == L"copyPlain" || operation == L"pastePlain" || operation == L"quickPaste" || operation == L"openFolder" ||
                 operation == L"copyFolder" || operation == L"copyColor" || operation == L"imageText") {
                 ShowFeedback(g_panel.status.Text(), true);
@@ -4682,7 +4850,7 @@ void ApplyResponse(const std::string &bytes) {
                     static_cast<std::uint8_t>(color.GetNamedNumber(L"b", 0)));
             }
             row.visualType = data.GetNamedString(L"visualType", row.itemType);
-            row.type.Text(ItemTypeLabel(row.visualType));
+            UpdateCardHeaderTitle(row);
             const auto sourcePath = data.GetNamedString(L"appIconPath", L"");
             row.sourceIcon.Source(nullptr);
             row.sourceFrame.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
@@ -4871,6 +5039,12 @@ void ApplyResponse(const std::string &bytes) {
             } else if (operation == L"favorite") {
                 g_panel.status.Text(Text(L"Favorite updated"));
                 RequestHistory();
+            } else if (operation == L"setNote") {
+                const auto savedNote = data.GetNamedString(L"note", L"");
+                g_panel.status.Text(savedNote.empty()
+                    ? Text(L"Note cleared")
+                    : Text(L"Note saved"));
+                RequestHistory();
             } else if (operation == L"pin") {
                 g_panel.status.Text(data.GetNamedBoolean(L"pinned", false)
                     ? Text(L"Pinned")
@@ -4879,7 +5053,7 @@ void ApplyResponse(const std::string &bytes) {
             } else {
                 g_panel.status.Text(Text(data.GetNamedString(L"message", L"Action completed").c_str()));
             }
-            if (operation == L"copy" || operation == L"favorite" || operation == L"pin" ||
+            if (operation == L"copy" || operation == L"favorite" || operation == L"pin" || operation == L"setNote" ||
                 operation == L"copyPlain" || operation == L"copyFolder" || operation == L"copyColor" ||
                 operation == L"openFolder") ShowFeedback(g_panel.status.Text());
             return;
@@ -5037,7 +5211,9 @@ void ApplyResponse(const std::string &bytes) {
                 if (tagId > 0) tagIds.push_back(tagId);
                 tagNames.push_back(tag.GetNamedString(L"name", L""));
             }
+            const auto note = item.GetNamedString(L"note", L"");
             const auto typeLabel = ItemTypeLabel(type);
+            const bool showNote = favorite && !note.empty();
 
             using namespace winrt::Microsoft::UI::Xaml;
             using namespace winrt::Microsoft::UI::Xaml::Controls;
@@ -5052,6 +5228,7 @@ void ApplyResponse(const std::string &bytes) {
             Border header;
             header.CornerRadius(CornerRadius{kCardRadius - 1, kCardRadius - 1, 0, 0});
             header.Padding(Thickness{12, 0, 0, 0});
+            if (showNote) ToolTipService::SetToolTip(header, winrt::box_value(note + L" (" + typeLabel + L")"));
             Grid headerContent;
             headerContent.ColumnDefinitions().Append(ColumnDefinition{});
             headerContent.ColumnDefinitions().Append(ColumnDefinition{});
@@ -5059,17 +5236,25 @@ void ApplyResponse(const std::string &bytes) {
             headerContent.ColumnDefinitions().GetAt(0).Width(GridLength{1, GridUnitType::Star});
             headerContent.ColumnDefinitions().GetAt(1).Width(GridLength{1, GridUnitType::Auto});
             headerContent.ColumnDefinitions().GetAt(2).Width(GridLength{1, GridUnitType::Auto});
-            TextBlock typeText = MakeText(typeLabel, 13);
+            TextBlock typeText = MakeText(showNote ? note : typeLabel, 13);
             typeText.FontWeight(winrt::Microsoft::UI::Text::FontWeights::Bold());
             typeText.TextWrapping(TextWrapping::NoWrap);
             typeText.TextTrimming(TextTrimming::CharacterEllipsis);
             typeText.VerticalAlignment(VerticalAlignment::Center);
             StackPanel titleBlock;
             titleBlock.VerticalAlignment(VerticalAlignment::Center);
-            StackPanel titleLine;
-            titleLine.Orientation(Orientation::Horizontal);
-            titleLine.Spacing(4);
+            Grid titleLine;
+            titleLine.HorizontalAlignment(HorizontalAlignment::Left);
+            titleLine.ColumnSpacing(4);
+            titleLine.ColumnDefinitions().Append(ColumnDefinition{});
+            titleLine.ColumnDefinitions().Append(ColumnDefinition{});
+            titleLine.ColumnDefinitions().Append(ColumnDefinition{});
+            titleLine.ColumnDefinitions().GetAt(0).Width(GridLength{1, GridUnitType::Star});
+            titleLine.ColumnDefinitions().GetAt(1).Width(GridLength{1, GridUnitType::Auto});
+            titleLine.ColumnDefinitions().GetAt(2).Width(GridLength{1, GridUnitType::Auto});
+            Grid::SetColumn(typeText, 0);
             titleLine.Children().Append(typeText);
+            int nextBadgeColumn = 1;
             const auto formatBadge = [&](winrt::hstring const &label) {
                 auto text = MakeText(label, 10);
                 text.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
@@ -5078,6 +5263,7 @@ void ApplyResponse(const std::string &bytes) {
                 Border frame; frame.Height(16); frame.Padding(Thickness{7, 0, 7, 0});
                 frame.Visibility(Visibility::Collapsed);
                 frame.CornerRadius(vpaste::winui::UniformRadius(8)); frame.Child(text);
+                Grid::SetColumn(frame, nextBadgeColumn++);
                 titleLine.Children().Append(frame);
                 return std::pair{text, frame};
             };
@@ -5287,7 +5473,7 @@ void ApplyResponse(const std::string &bytes) {
             outline.CornerRadius(vpaste::winui::UniformRadius(kCardRadius + 4));
             // Keep the outside selection ring beside the rounded surface, not
             // inside its clipped content. The frame reserves a 4-DIP gutter.
-            outline.Margin(Thickness{4, 0, 4, 0});
+            outline.Margin(Thickness{kCardHalfGap - 4, 0, kCardHalfGap - 4, 0});
             outline.Visibility(Visibility::Collapsed);
 
             Border hoverBorder;
@@ -5299,12 +5485,12 @@ void ApplyResponse(const std::string &bytes) {
             surface.Width(kCardWidth);
             surface.Height(kCardHeight);
             surface.CornerRadius(vpaste::winui::UniformRadius(kCardRadius));
-            surface.Margin(Thickness{8, 4, 8, 4});
+            surface.Margin(Thickness{kCardHalfGap, 4, kCardHalfGap, 4});
             surface.Child(row);
             Grid cardFrame;
             // Virtualization and refresh must use the same fixed slot even
             // while rich/media details and the outside outline change.
-            cardFrame.Width(kCardWidth + 16);
+            cardFrame.Width(kCardWidth + kCardGap);
             cardFrame.Height(kCardHeight + 8);
             cardFrame.Children().Append(surface);
             cardFrame.Children().Append(hoverBorder);
@@ -5449,6 +5635,7 @@ void ApplyResponse(const std::string &bytes) {
             visual.outline = outline; visual.hoverBorder = hoverBorder; visual.tagChip = tagChip;
             visual.autoPreview = std::move(autoPreview); visual.recordTags = recordTags;
             visual.isRichText = item.GetNamedBoolean(L"isRichText", false);
+            visual.note = note;
             visual.recordId = target.recordId;
             visual.detailFeedback = detailFeedback; visual.detailStatus = detailStatus; visual.retryDetails = retryDetails;
             HighlightCard(visual);
@@ -5815,6 +6002,7 @@ void SetVisible(bool visible, bool freshShow = true, bool animate) noexcept {
         if (!visible && g_panel.imageExport) g_panel.imageExport->Cancel();
         if (!visible && g_panel.appActions) g_panel.appActions->Deactivate();
         if (!visible && g_panel.deletionDialog) g_panel.deletionDialog.Hide();
+        if (!visible && g_panel.noteDialog) g_panel.noteDialog.Hide();
         if (!visible && g_panel.filterEditor) g_panel.filterEditor->Hide();
         if (!visible && g_panel.recordTagEditor) g_panel.recordTagEditor->Hide();
         if (!visible) {
@@ -6569,12 +6757,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         for (std::size_t index = 0; index < g_panel.rows.size(); ++index) {
             auto &row = g_panel.rows[index];
             row.summary = L"";
+            UpdateCardHeaderTitle(row);
             if (row.contextMenu) {
                 row.contextMenu.Hide();
                 row.contextMenu = nullptr;
                 row.menu = {};
             }
-            if (row.type) row.type.Text(ItemTypeLabel(row.visualType.empty() ? row.itemType : row.visualType));
             if (row.richBadge) row.richBadge.Text(Text(L"Rich"));
             const bool pinned = index < g_pinned.size() && g_pinned[index];
             if (row.pinButton) {
@@ -6932,16 +7120,29 @@ HRESULT CreatePanel() noexcept {
         vpaste::winui::ApplyStyle(header, L"VPaste.ClipboardHeader");
         header.Height(kHeaderHeight);
         header.Padding(Thickness{kHeaderInset, 0, kHeaderInset, 0});
-        header.ColumnSpacing(10);
+        header.ColumnSpacing(0);
         for (int column = 0; column < 3; ++column) {
             ColumnDefinition definition;
-            definition.Width(GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
+            definition.Width(column == 0 ? GridLength{0, GridUnitType::Pixel}
+                : GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
             header.ColumnDefinitions().Append(definition);
         }
         root.Children().Append(header);
+        g_panel.navGroup = Grid();
+        g_panel.navGroup.HorizontalAlignment(HorizontalAlignment::Center);
+        g_panel.navGroup.VerticalAlignment(VerticalAlignment::Stretch);
+        g_panel.navGroup.ColumnSpacing(10);
+        for (int column = 0; column < 2; ++column) {
+            ColumnDefinition definition;
+            definition.Width(GridLength{1, column == 1 ? GridUnitType::Star : GridUnitType::Auto});
+            g_panel.navGroup.ColumnDefinitions().Append(definition);
+        }
+        Grid::SetColumn(g_panel.navGroup, 1);
+        header.Children().Append(g_panel.navGroup);
         g_panel.commands = StackPanel();
         g_panel.commands.Orientation(Orientation::Horizontal);
         g_panel.commands.Spacing(8);
+        g_panel.commands.Margin(Thickness{10, 0, 0, 0});
         g_panel.commands.HorizontalAlignment(HorizontalAlignment::Right);
         g_panel.commands.VerticalAlignment(VerticalAlignment::Center);
         Grid::SetColumn(g_panel.commands, 2);
@@ -7004,10 +7205,11 @@ HRESULT CreatePanel() noexcept {
                     vpaste::winui::ResetFeedbackOpacity(g_panel.search);
                     if (PanelVisible()) vpaste::winui::AnimateSearchCollapseTrigger(g_panel.searchButton);
                 }
+                SyncHeaderCentering();
             });
         winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
             g_panel.search, Text(L"Search clipboard history"));
-        header.Children().Append(searchGroup);
+        g_panel.navGroup.Children().Append(searchGroup);
         root.SizeChanged([](auto const &, auto const &) { UpdateSearchWidth(); });
         g_panel.searchField.PointerEntered([](auto const &, auto const &) { SetSearchPointerOver(true); });
         g_panel.searchField.PointerExited([](auto const &, auto const &) { SetSearchPointerOver(false); });
@@ -7118,6 +7320,7 @@ HRESULT CreatePanel() noexcept {
             if (position.X < 0 || position.X > g_panel.filterScroll.ActualWidth() || position.Y < 0 || position.Y > kHeaderHeight)
                 ResetTabDropOffsets();
         });
+        g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemIconScale"), winrt::box_value(1.0));
         g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemSpacing"), winrt::box_value(5.0));
         g_panel.customTabs.Resources().Insert(winrt::box_value(L"SelectorBarItemPillFill"), SolidColorBrush{winrt::Windows::UI::Color{0, 0, 0, 0}});
         g_panel.customTabs.Loaded([](auto const &, auto const &) {
@@ -7231,10 +7434,13 @@ HRESULT CreatePanel() noexcept {
         g_panel.tabDropMarker.IsHitTestVisible(false); g_panel.tabDropMarker.Visibility(Visibility::Collapsed);
         g_panel.filterScrollHost.Children().Append(g_panel.tabDropMarker);
         Grid::SetColumn(g_panel.tabArea, 1);
-        header.Children().Append(g_panel.tabArea);
+        g_panel.navGroup.Children().Append(g_panel.tabArea);
         UpdateTabDividerVisibility();
         // 按左到右视觉列序追加命令区，避免失焦回落优先击中右上角工具栏按钮。
         header.Children().Append(g_panel.commands);
+        g_panel.header.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
+        g_panel.commands.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
+        g_panel.filter.SizeChanged([](auto const &, auto const &) { SyncHeaderCentering(); });
         g_panel.tabIndicatorHost.SizeChanged([](auto const &, auto const &) {
             RunSafeXamlCallback("tab_indicator_host_size_changed", [] {
                 if (!g_panel.tabIndicatorHost) return;
@@ -7263,6 +7469,7 @@ HRESULT CreatePanel() noexcept {
             });
         });
         g_panel.filterStrip.SizeChanged([](auto const &, auto const &) {
+            SyncHeaderCentering();
             RunSafeXamlCallback("filter_strip_size_changed", [] {
                 UpdateFilterEdgeFades();
             });
@@ -7320,7 +7527,7 @@ HRESULT CreatePanel() noexcept {
             BindHistoryScroll(); PostMessageW(g_panel.window, kSyncHistoryViewport, 0, 0);
         });
         g_panel.history.IsTabStop(true);
-        g_panel.history.Padding(Thickness{16, 8, 16, 8});
+        g_panel.history.Padding(Thickness{kCardInset - kCardHalfGap, kCardVerticalPadding - 4, kCardInset - kCardHalfGap, kCardVerticalPadding - 4});
         g_panel.history.SelectionMode(ListViewSelectionMode::Single);
         // Cards already own the selection outline; the SDK checkbox gutter
         // would shift and crop the same card when queue selection is enabled.
@@ -7329,13 +7536,13 @@ HRESULT CreatePanel() noexcept {
         Style cardContainer{winrt::xaml_typename<ListViewItem>()};
         cardContainer.BasedOn(Application::Current().Resources().Lookup(winrt::box_value(L"VPaste.ClipboardItem")).as<Style>());
         cardContainer.Setters().Append(Setter{Control::PaddingProperty(), winrt::box_value(Thickness{0})});
-        cardContainer.Setters().Append(Setter{FrameworkElement::WidthProperty(), winrt::box_value(kCardWidth + 16)});
+        cardContainer.Setters().Append(Setter{FrameworkElement::WidthProperty(), winrt::box_value(kCardWidth + kCardGap)});
         cardContainer.Setters().Append(Setter{Control::CornerRadiusProperty(), winrt::box_value(vpaste::winui::UniformRadius(kCardRadius))});
         cardContainer.Setters().Append(Setter{UIElement::UseSystemFocusVisualsProperty(), winrt::box_value(false)});
         // The card has horizontal spacing inside its ListViewItem. Align the
         // native focus visual to the card, not to the outside of that gap.
         cardContainer.Setters().Append(Setter{FrameworkElement::FocusVisualMarginProperty(),
-            winrt::box_value(Thickness{8, 4, 8, 4})});
+            winrt::box_value(Thickness{kCardHalfGap, 4, kCardHalfGap, 4})});
         g_panel.history.ItemContainerStyle(cardContainer);
         // Focus events update only the outline. Reapplying control styles or
         // system-focus settings from them can recursively change focus.
@@ -8079,6 +8286,7 @@ void RunUiThread(bool english) noexcept {
     g_panel.topBorder = nullptr;
     g_panel.dockHost = nullptr;
     g_panel.viewport = nullptr;
+    g_panel.navGroup = nullptr;
     g_panel.header = nullptr;
     g_panel.shadowReceiver = nullptr;
     g_panel.root = nullptr;

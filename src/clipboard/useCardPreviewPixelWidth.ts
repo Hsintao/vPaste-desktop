@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { defaultCardLayout } from "./clipboardViewport";
 
 const subscribers = new Set<() => void>();
 let query: MediaQueryList | undefined;
@@ -6,7 +7,7 @@ let queryDpr = 0;
 const dpr = () => window.devicePixelRatio || 1;
 
 export function cardPreviewPixelWidth(): number {
-    const pixels = 220 * dpr();
+    const pixels = defaultCardLayout.cardWidth * dpr();
     return pixels <= 240 ? 240 : pixels <= 480 ? 480 : 720;
 }
 
