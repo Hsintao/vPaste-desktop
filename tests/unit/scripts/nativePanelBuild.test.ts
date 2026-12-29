@@ -44,6 +44,21 @@ describe("macOS Swift build", () => {
 describe("macOS local package script", () => {
     const localScript = readFileSync(join(process.cwd(), "scripts/build-macos-local.sh"), "utf8");
 
+    it("pins and verifies the local signing identity before returning an app or building its DMG", () => {
+        const pin = localScript.indexOf("vPaste-LocalSigning");
+        const build = localScript.indexOf('npx "${build_args[@]}"');
+        const sign = localScript.indexOf('codesign --force --timestamp=none --sign "$identity"');
+        const verify = localScript.indexOf("codesign --verify --deep --strict");
+        expect(pin).toBeGreaterThan(0);
+        expect(localScript.slice(pin, build)).toContain("identity.sha1");
+        expect(localScript.slice(pin, build)).toContain("^[[:xdigit:]]{40}$");
+        expect(sign).toBeGreaterThan(build);
+        expect(verify).toBeGreaterThan(sign);
+        expect(localScript.slice(verify)).toContain("certificate leaf");
+        expect(localScript.indexOf("SKIP_DMG")).toBeGreaterThan(verify);
+        expect(localScript.indexOf("package-macos-dmg.sh")).toBeGreaterThan(verify);
+    });
+
     it("defaults local Release packaging to fast incremental multi-unit builds while staying overridable", () => {
         expect(localScript).toContain('export CARGO_PROFILE_RELEASE_LTO="${MACOS_LOCAL_LTO:-${CARGO_PROFILE_RELEASE_LTO:-false}}"');
         expect(localScript).toContain('export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${MACOS_LOCAL_CODEGEN_UNITS:-${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-16}}"');

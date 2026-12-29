@@ -6,7 +6,19 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-# Local ad-hoc packages disable Fat LTO and single-unit codegen for fast rebuilds.
+# Keep a machine-local certificate pin outside the repository. Once configured,
+# a missing key or malformed fingerprint must stop packaging.
+signing_dir="$HOME/Library/Application Support/vPaste-LocalSigning"
+identity=""
+if [[ -d "$signing_dir" ]]; then
+  identity="$(cat "$signing_dir/identity.sha1")"
+  if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+    echo "Invalid local code-signing certificate fingerprint in $signing_dir/identity.sha1" >&2
+    exit 1
+  fi
+fi
+
+# Local packages disable Fat LTO and single-unit codegen for fast rebuilds.
 # Override via MACOS_LOCAL_LTO / MACOS_LOCAL_CODEGEN_UNITS / MACOS_LOCAL_INCREMENTAL
 # or the matching CARGO_PROFILE_RELEASE_* environment variables.
 export CARGO_PROFILE_RELEASE_LTO="${MACOS_LOCAL_LTO:-${CARGO_PROFILE_RELEASE_LTO:-false}}"
@@ -27,6 +39,10 @@ fi
 npx "${build_args[@]}"
 bundle_dir="src-tauri/target/release/bundle"
 app="${bundle_dir}/macos/vPaste.app"
+if [[ -n "$identity" ]]; then
+  codesign --force --timestamp=none --sign "$identity" "$app"
+  codesign --verify --deep --strict -R="identifier com.loxonl.vpaste and certificate leaf = H\"$identity\"" "$app"
+fi
 if [[ "${SKIP_DMG:-}" == "1" || "${SKIP_DMG:-}" == "true" ]]; then
   echo "App bundle: ${app}"
   exit 0
